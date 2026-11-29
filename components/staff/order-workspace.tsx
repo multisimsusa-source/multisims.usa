@@ -22,6 +22,7 @@ import { ItemForm } from "@/components/staff/item-form"
 import { itemReady, type ItemNeed } from "@/lib/staff/item-need"
 import {
   AdminOrderControls,
+  CancelRestButton,
   ReplaceButton,
   TrackingForm,
   WorkControls,
@@ -116,6 +117,28 @@ export async function OrderWorkspace({
     canWork && !refill && !order.replaces_item_id && readyNow > 0 && readyNow < working.length
       ? { ready: readyNow, left: working.length - readyNow }
       : null
+  const unit = service ? "Number" : esim ? "eSIM" : "SIM"
+  // A line delivered in part: say so at the top, with the SIMs still to do, so nobody reads
+  // the disabled main button as "nothing went out". Open lines list the SIMs to do first.
+  const open = order.status === "claimed" || order.status === "needs_attention" || order.status === "queued"
+  const isDone = (i: (typeof items)[number]) => (activation ? Boolean(i.activated_at) : i.status === "fulfilled")
+  const outSoFar = items.filter(isDone)
+  const todo = working.filter((i) => !isDone(i))
+  const lastOut = outSoFar.map((i) => i.fulfilled_at).filter(Boolean).sort().at(-1) ?? null
+  const partNote =
+    open && outSoFar.length > 0 && todo.length > 0
+      ? {
+          title: `${outSoFar.length} of ${outSoFar.length + todo.length} ${unit}s delivered${lastOut ? ` on ${formatDateTime(lastOut)}` : ""}. ${todo.length} still to do.`,
+          body: `${todo.length === 1 ? "This one is" : "These are"} still to do: ${todo
+            .slice(0, 20)
+            .map((i) => `${unit} ${i.seq}`)
+            .join(", ")}${todo.length > 20 ? ` and ${todo.length - 20} more` : ""}. ${
+            todo.some((i) => !partReady(i))
+              ? `Add ${todo.length === 1 ? "its" : "their"} ${need === "ship" ? "ICCID and tracking" : need === "service_qr" ? "QR code" : need === "service_number" ? "new number" : need === "qr" ? "QR code or phone number" : "phone number"} below, then deliver.`
+              : "They are ready: deliver them below."
+          }${isAdmin ? " If they cannot be done, cancel them: the dealer gets their share back." : " If they cannot be done, use Needs attention so the owner can cancel them."}`,
+        }
+      : null
   // What is already out on an open order, for the owner's "cancel the rest".
   const doneSoFar = items.filter((i) => i.status === "fulfilled").length
   const notYet = items.filter((i) => i.status === "pending").length
@@ -124,7 +147,6 @@ export async function OrderWorkspace({
   // eSIMs may go out before their QR code; the agent is told, not stopped.
   const noQr = esim ? working.filter((i) => !i.qr_path).length : 0
   const base = isAdmin ? "/admin" : "/agent"
-  const unit = service ? "Number" : esim ? "eSIM" : "SIM"
   const tracking = items.find((i) => i.tracking_number)?.tracking_number ?? null
   const canReplace = allowance.used < allowance.limit
   const supabase = await createClient()
@@ -273,6 +295,17 @@ export async function OrderWorkspace({
         </Notice>
       ) : null}
 
+      {partNote ? (
+        <Notice tone="warning" title={partNote.title}>
+          <span className="block">{partNote.body}</span>
+          {isAdmin && delivered ? (
+            <span className="mt-3 block">
+              <CancelRestButton orderId={order.id} delivered={delivered} />
+            </span>
+          ) : null}
+        </Notice>
+      ) : null}
+
       {batch ? (
         <Notice
           tone="info"
@@ -313,7 +346,7 @@ export async function OrderWorkspace({
               }))}
             />
           ) : null}
-          {items.map((item) =>
+          {(open ? [...items].sort((a, b) => Number(isDone(a)) - Number(isDone(b)) || a.seq - b.seq) : items).map((item) =>
             // A cancelled order's undelivered SIM has nothing to fill in: say so instead of empty boxes.
             (order.status === "cancelled" && item.status === "pending") || item.status === "cancelled" ? (
               <p key={item.id} className="rounded-xl border bg-background px-4 py-3 text-sm text-muted-foreground sm:px-5">
@@ -329,6 +362,7 @@ export async function OrderWorkspace({
                   productType={service === "esim_qr" ? "esim" : refillLike ? "physical" : order.product_type}
                   need={need}
                   service={service}
+                  activating={activation}
                   cardOnly={order.kind === "card_only"}
                   done={order.status === "fulfilled" || order.status === "cancelled"}
                   addQr={esim && order.status !== "cancelled" && item.status === "fulfilled" && !item.qr_path}

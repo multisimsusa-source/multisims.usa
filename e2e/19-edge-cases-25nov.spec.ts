@@ -159,7 +159,7 @@ test.describe.serial("Edge cases, 25 Nov", () => {
 
     const owner = await pageAs(browser, "owner")
     await owner.goto(`/admin/orders/${order.id}`)
-    await owner.getByRole("button", { name: "Cancel the other 1" }).click()
+    await owner.getByRole("button", { name: "Cancel the other 1" }).first().click()
     const dialog = owner.getByRole("dialog")
     await expect(dialog).toContainText("Refund the customer for them from your own wallet")
     await dialog.getByRole("textbox").fill("Carrier out of lines")

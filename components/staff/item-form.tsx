@@ -36,6 +36,8 @@ type Props = {
   addQr?: boolean
   /** A service on the customer's line: its QR code, or its new number. */
   service?: ServiceCode | null
+  /** A posted SIM card's activation step: its shipped (fulfilled) SIMs are still to do. */
+  activating?: boolean
 }
 
 const needLabel: Record<ItemNeed, string> = {
@@ -62,6 +64,7 @@ export function ItemForm({
   done = false,
   addQr = false,
   service = null,
+  activating = false,
 }: Props) {
   const numberChange = service === "number_change"
   // The QR box takes an image while the SIM is being worked, or after delivery when missing.
@@ -99,7 +102,7 @@ export function ItemForm({
   const working =
     !done &&
     (item.status === "pending" ||
-      (need === "activate" && item.status === "fulfilled" && !item.activated_at))
+      (activating && item.status === "fulfilled" && !item.activated_at))
   const shown = preview ?? item.qr_url
 
   return (
@@ -141,7 +144,7 @@ export function ItemForm({
           )
         ) : (
           <Tag tone={item.status === "fulfilled" ? "success" : "neutral"}>
-            {itemStatusLabel[item.status]}
+            {item.status === "fulfilled" ? "Delivered" : itemStatusLabel[item.status]}
           </Tag>
         )}
       </div>

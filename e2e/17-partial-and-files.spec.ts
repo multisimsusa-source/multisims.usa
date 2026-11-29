@@ -86,7 +86,9 @@ test.describe.serial("Partial delivery and request files", () => {
     await owner.goto(`/admin/orders/${esimOrder}`)
     // Cancelling the whole order would mark delivered SIMs cancelled: only the rest is offered.
     await expect(owner.getByRole("button", { name: "Cancel order" })).toHaveCount(0)
-    await owner.getByRole("button", { name: "Cancel the other 1" }).click()
+    // Offered at the top, next to what was delivered, and in the owner's controls.
+    await expect(owner.getByRole("button", { name: "Cancel the other 1" })).toHaveCount(2)
+    await owner.getByRole("button", { name: "Cancel the other 1" }).first().click()
     const dialog = owner.getByRole("dialog")
     await expect(dialog).toContainText("back to the dealer's wallet")
     await dialog.getByRole("textbox").fill("No more lines in this area")
@@ -134,6 +136,15 @@ test.describe.serial("Partial delivery and request files", () => {
     await confirm(agent, "Deliver these")
     await expectToast(agent, "1 SIM delivered")
     expect((await ledger(order!.id)).captures).toBe(1)
+    // Zafir, 29 Nov: after a part delivery the page says what went out and what is left; the
+    // delivered SIM reads Delivered (not Ready) and the one still to do comes first.
+    await agent.reload()
+    await expect(agent.getByText(/1 of 2 SIMs delivered on .*1 still to do/)).toBeVisible()
+    await expect(agent.getByText(/This one is still to do: SIM 2\. Add its phone number below/)).toBeVisible()
+    await expect(agent.locator("form").filter({ hasText: "SIM 1 of 2" }).getByText("Delivered", { exact: true })).toBeVisible()
+    const order1 = await agent.locator("form").filter({ hasText: "SIM 1 of 2" }).boundingBox()
+    const order2 = await agent.locator("form").filter({ hasText: "SIM 2 of 2" }).boundingBox()
+    expect(order2!.y).toBeLessThan(order1!.y)
 
     const second = agent.locator("form").filter({ hasText: "SIM 2 of 2" })
     await second.getByLabel("Phone number").fill("+1 646 555 0412")

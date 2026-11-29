@@ -377,6 +377,38 @@ export function ReplaceButton({
   )
 }
 
+/** Owner only: cancel the SIMs of a part-delivered line that cannot be filled. */
+export function CancelRestButton({
+  orderId,
+  delivered,
+  className,
+}: {
+  orderId: string
+  delivered: { done: number; left: number; dealer: boolean }
+  className?: string
+}) {
+  return (
+    <NoteDialog
+      trigger={
+        <Button variant="destructive" size="lg" className={className}>
+          Cancel the other {delivered.left}
+        </Button>
+      }
+      title={`Cancel the ${delivered.left} SIM${delivered.left === 1 ? "" : "s"} not delivered?`}
+      description={
+        delivered.dealer
+          ? `The ${delivered.done} delivered stay delivered and are paid for. The other ${delivered.left} show as Cancelled and their share goes back to the dealer's wallet. The order is then done.`
+          : `The ${delivered.done} delivered stay delivered. The other ${delivered.left} show as Cancelled and the order is then done. Refund the customer for them from your own wallet.`
+      }
+      label="Reason (internal)"
+      placeholder="The carrier has no more lines in this area."
+      confirmLabel="Cancel the rest"
+      destructive
+      action={(note) => cancelRemainingItems(orderId, note)}
+    />
+  )
+}
+
 type Agent = { id: string; name: string }
 
 /** Owner-only controls on an order: reassign, approve, cancel, record refund. */
@@ -487,26 +519,7 @@ export function AdminOrderControls({
         </NoteDialog>
       ) : null}
 
-      {delivered && open ? (
-        <NoteDialog
-          trigger={
-            <Button variant="destructive" size="lg" className="w-full">
-              Cancel the other {delivered.left}
-            </Button>
-          }
-          title={`Cancel the ${delivered.left} SIM${delivered.left === 1 ? "" : "s"} not delivered?`}
-          description={
-            delivered.dealer
-              ? `The ${delivered.done} delivered stay delivered and are paid for. The other ${delivered.left} show as Cancelled and their share goes back to the dealer's wallet. The order is then done.`
-              : `The ${delivered.done} delivered stay delivered. The other ${delivered.left} show as Cancelled and the order is then done. Refund the customer for them from your own wallet.`
-          }
-          label="Reason (internal)"
-          placeholder="The carrier has no more lines in this area."
-          confirmLabel="Cancel the rest"
-          destructive
-          action={(note) => cancelRemainingItems(orderId, note)}
-        />
-      ) : null}
+      {delivered && open ? <CancelRestButton orderId={orderId} delivered={delivered} className="w-full" /> : null}
 
       {!delivered && status !== "fulfilled" && status !== "cancelled" ? (
         <NoteDialog
