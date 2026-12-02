@@ -17,6 +17,7 @@ import { addItemQr, saveItem } from "@/app/agent/actions"
 import { itemStatusLabel } from "@/lib/orders"
 import type { ProductType, ServiceCode } from "@/lib/types"
 import { itemReady, type ItemNeed } from "@/lib/staff/item-need"
+import { isEsimCode, readQrCodes, verdict } from "@/lib/qr-read"
 import type { WorkItem } from "@/lib/staff/queries"
 import { cn } from "@/lib/utils"
 
@@ -76,6 +77,7 @@ export function ItemForm({
     [file]
   )
   const [dragging, setDragging] = React.useState(false)
+  const [qrText, setQrText] = React.useState("")
   const [errors, setErrors] = React.useState<Record<string, string>>({})
   const [dirty, setDirty] = React.useState(false)
   const [pending, start] = React.useTransition()
@@ -91,9 +93,21 @@ export function ItemForm({
     if (!ACCEPT.includes(f.type))
       return toast.error("Use a PNG, JPG or WebP image")
     if (f.size > 2 * 1024 * 1024) return toast.error("That image is over 2 MB")
-    setFile(f)
-    setDirty(true)
-    setErrors((e) => ({ ...e, qr: "" }))
+    // Read the image first: a page of the carrier's file (several QR codes) is never one SIM's QR.
+    void readQrCodes(f).then((reading) => {
+      const seen = verdict(reading)
+      if (seen === "several") {
+        const msg = `This image has ${reading.codes.length} QR codes: it is a page of the carrier's file, not one SIM's QR. Upload the whole file under "All QR codes in one file".`
+        setErrors((e) => ({ ...e, qr: msg }))
+        return void toast.error(msg)
+      }
+      if (seen === "none") toast.warning("No QR code could be read in this image. Check it is the right picture before saving.")
+      else if (!isEsimCode(reading.codes[0])) toast.warning("This QR code is not an eSIM activation code (LPA:1$...). Check it is the right picture.")
+      setQrText(seen === "one" ? reading.codes[0] : "")
+      setFile(f)
+      setDirty(true)
+      setErrors((e) => ({ ...e, qr: "" }))
+    })
   }
 
   const ready = need === "qr" ? Boolean(item.qr_path) : itemReady(item, need)
@@ -111,7 +125,10 @@ export function ItemForm({
       onSubmit={(e) => {
         e.preventDefault()
         const fd = new FormData(e.currentTarget)
-        if (file) fd.set("qr", file)
+        if (file) {
+          fd.set("qr", file)
+          fd.set("qr_text", qrText)
+        }
         fd.set("tracking_number", item.tracking_number ?? "")
         start(async () => {
           const result = addQr ? await addItemQr(item.id, fd) : await saveItem(item.id, fd)
@@ -230,6 +247,11 @@ export function ItemForm({
               <p className="mt-2 flex items-center justify-center gap-1 text-xs text-muted-foreground sm:justify-start pointer-coarse:hidden">
                 <ClipboardTextIcon className="size-3.5" /> Ctrl/Cmd+V after
                 clicking the box
+              </p>
+            ) : null}
+            {errors.qr ? (
+              <p role="alert" className="mt-2 max-w-64 text-xs text-danger-ink">
+                {errors.qr}
               </p>
             ) : null}
           </div>

@@ -5,6 +5,7 @@ import {
   orderConfirmationEmail,
   orderDeliveredEmail,
   partialDeliveryEmail,
+  deliveryFileEmail,
   paymentPendingEmail,
   staffCustomerMessageEmail,
   dealerFundsAddedEmail,
@@ -270,6 +271,28 @@ export async function notifyNewBatchToStaff(batchId: string) {
   const lines = (batch.orders as BatchEmailLine[]).sort((a, b) => a.number - b.number)
   const mail = staffNewBatchEmail({ number: batch.number, company: dealer.company }, lines, absoluteUrl("/agent"))
   await Promise.all(to.map((address) => sendEmail({ sender: "orders", to: address, ...mail, idempotencyKey: `batch-${batch.id}-${address}` })))
+}
+
+/**
+ * A file with a line's QR codes was added after the line was delivered: the buyer is told
+ * once per file. Before delivery, the delivered email covers it.
+ */
+export async function notifyDeliveryFile(orderId: string) {
+  const order = await loadOrder(orderId)
+  if (!order || order.status !== "fulfilled") return
+  const db = createServiceClient()
+  const { count } = await db.from("order_delivery_files").select("id", { count: "exact", head: true }).eq("order_id", orderId)
+  if (!count || !(await once(orderId, `file-${count}`))) return
+  if (order.channel === "dealer") {
+    if (!order.batch_id) return
+    const { data: batch } = await db.from("order_batches").select("id, number").eq("id", order.batch_id).single()
+    if (!batch) return
+    const mail = deliveryFileEmail(order, absoluteUrl(`/dealer/orders/${batch.id}`), batch.number)
+    await sendEmail({ sender: "orders", to: order.customer_email, ...mail, idempotencyKey: `file-${count}-${order.id}` })
+    return
+  }
+  const mail = deliveryFileEmail(order, orderPageUrl(order))
+  await sendEmail({ sender: "orders", to: order.customer_email, ...mail, idempotencyKey: `file-${count}-${order.id}` })
 }
 
 /** Part of a bulk line went out: one short email per step, keyed by how many are done. */

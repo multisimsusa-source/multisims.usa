@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Notice } from "@/components/patterns/notice"
 import { saveItemDetailsBulk, saveItemQr } from "@/app/agent/actions"
 import { cn } from "@/lib/utils"
+import { readQrCodes, verdict } from "@/lib/qr-read"
 
 const ACCEPT = ["image/png", "image/jpeg", "image/webp"]
 const MAX_BYTES = 2 * 1024 * 1024
@@ -64,6 +65,8 @@ type Upload = {
   item: BulkItem
   state: "waiting" | "done" | "failed"
   error?: string
+  /** The eSIM code read from the image; empty when none could be read. */
+  code: string
 }
 
 function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
@@ -72,6 +75,11 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
   const [skipped, setSkipped] = React.useState<string[]>([])
   const [dragging, setDragging] = React.useState(false)
   const [running, setRunning] = React.useState(false)
+  // Fewer images than SIMs: often one page of a carrier's file holding several QR codes.
+  const [short, setShort] = React.useState<{ images: number; sims: number } | null>(null)
+  const [confirmed, setConfirmed] = React.useState(false)
+  const [pdf, setPdf] = React.useState(false)
+  const [checking, setChecking] = React.useState(false)
   const inputId = React.useId()
 
   if (!items.length && !uploads.length) {
@@ -82,24 +90,38 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
     )
   }
 
-  const choose = (list: FileList | null) => {
+  const choose = async (list: FileList | null) => {
     if (!list?.length) return
-    const files = [...list].sort((a, b) => naturally.compare(a.name, b.name))
-    const bad = files.filter(
-      (f) => !ACCEPT.includes(f.type) || f.size > MAX_BYTES
-    )
-    const good = files.filter((f) => !bad.includes(f))
-    setSkipped([
-      ...bad.map((f) => `${f.name} (not a PNG, JPG or WebP under 2 MB)`),
-      ...good
-        .slice(items.length)
-        .map((f) => `${f.name} (more images than SIMs)`),
-    ])
-    setUploads(
-      good
-        .slice(0, items.length)
-        .map((file, i) => ({ file, item: items[i], state: "waiting" }))
-    )
+    const all = [...list]
+    // A carrier's PDF is never cut into SIMs here: it goes to "All QR codes in one file".
+    setPdf(all.some((f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")))
+    const files = all
+      .filter((f) => f.type !== "application/pdf" && !f.name.toLowerCase().endsWith(".pdf"))
+      .sort((a, b) => naturally.compare(a.name, b.name))
+    const bad = files.filter((f) => !ACCEPT.includes(f.type) || f.size > MAX_BYTES)
+    const fit = files.filter((f) => !bad.includes(f))
+
+    // Read every image: a page with several QR codes, or the same QR twice, never reaches a SIM.
+    setChecking(true)
+    const readings = await Promise.all(fit.map((f) => readQrCodes(f)))
+    setChecking(false)
+    const out: string[] = bad.map((f) => `${f.name} (not a PNG, JPG or WebP under 2 MB)`)
+    const seen = new Set<string>()
+    const good: { file: File; code: string }[] = []
+    fit.forEach((file, i) => {
+      const r = readings[i]
+      if (verdict(r) === "several") return void out.push(`${file.name} (${r.codes.length} QR codes on one image: a page of the carrier's file)`)
+      const code = r.codes[0] ?? ""
+      if (code && seen.has(code)) return void out.push(`${file.name} (the same QR code as another image)`)
+      if (code) seen.add(code)
+      good.push({ file, code })
+    })
+    out.push(...good.slice(items.length).map((g) => `${g.file.name} (more images than SIMs)`))
+    setSkipped(out)
+    const chosen = good.slice(0, items.length).map(({ file, code }, i) => ({ file, code, item: items[i], state: "waiting" as const }))
+    setUploads(chosen)
+    setShort(chosen.length > 0 && chosen.length < items.length ? { images: chosen.length, sims: items.length } : null)
+    setConfirmed(false)
   }
 
   const run = async (only?: Upload[]) => {
@@ -108,6 +130,7 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
     for (const u of list) {
       const fd = new FormData()
       fd.set("qr", u.file)
+      fd.set("qr_text", u.code)
       const result = await saveItemQr(u.item.id, fd)
       setUploads((all) =>
         all.map((x) =>
@@ -126,6 +149,7 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
   }
 
   const done = uploads.filter((u) => u.state === "done").length
+  const unread = uploads.filter((u) => !u.code)
   const failed = uploads.filter((u) => u.state === "failed")
   const finished = uploads.length > 0 && done + failed.length === uploads.length
 
@@ -139,6 +163,13 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
         </p>
       </div>
 
+      {pdf ? (
+        <Notice tone="warning" title="A PDF is not split into SIMs here">
+          Upload the carrier&apos;s PDF as it is under &quot;All QR codes in one file&quot; above. The buyer downloads the
+          whole file. Use this box only for separate images, one QR code each.
+        </Notice>
+      ) : null}
+
       {!uploads.length ? (
         <label
           htmlFor={inputId}
@@ -150,7 +181,7 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
           onDrop={(e) => {
             e.preventDefault()
             setDragging(false)
-            choose(e.dataTransfer.files)
+            void choose(e.dataTransfer.files)
           }}
           className={cn(
             "flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center text-sm transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
@@ -158,18 +189,18 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
           )}
         >
           <UploadSimpleIcon className="size-5 text-muted-foreground" />
-          <span className="font-medium">Drop all the QR images here</span>
+          <span className="font-medium">{checking ? "Reading the QR codes..." : "Drop all the QR images here"}</span>
           <span className="text-muted-foreground">
             or pick them from your files
           </span>
           <input
             id={inputId}
             type="file"
-            accept={ACCEPT.join(",")}
+            accept={[...ACCEPT, "application/pdf"].join(",")}
             multiple
             className="sr-only"
             onChange={(e) => {
-              choose(e.currentTarget.files)
+              void choose(e.currentTarget.files)
               e.currentTarget.value = ""
             }}
           />
@@ -212,6 +243,33 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
               {skipped.length > 5 ? ` and ${skipped.length - 5} more` : ""}
             </Notice>
           ) : null}
+          {unread.length && !running && done === 0 ? (
+            <Notice tone="warning" title={`No QR code could be read in ${unread.length} ${unread.length === 1 ? "image" : "images"}`}>
+              {unread.slice(0, 5).map((u) => u.file.name).join(", ")}
+              {unread.length > 5 ? ` and ${unread.length - 5} more` : ""}. Check {unread.length === 1 ? "it is" : "they are"} the right
+              {unread.length === 1 ? " picture" : " pictures"}, then confirm below.
+            </Notice>
+          ) : null}
+          {(short || unread.length) && !running && done === 0 ? (
+            <Notice
+              tone="warning"
+              title={short ? `${short.images} ${short.images === 1 ? "image" : "images"} for ${short.sims} SIMs` : "Check before uploading"}
+            >
+              <span className="block">
+                Each image is saved as one SIM&apos;s QR code. If an image is a page with several QR codes on it, stop: upload the
+                carrier&apos;s file under &quot;All QR codes in one file&quot; above instead.
+              </span>
+              <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.currentTarget.checked)}
+                  className="size-5 accent-primary"
+                />
+                <span>Each image is one SIM&apos;s QR code</span>
+              </label>
+            </Notice>
+          ) : null}
           <p aria-live="polite" className="text-sm text-muted-foreground">
             {running || finished ? (
               <>
@@ -231,7 +289,7 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
               <Button
                 type="button"
                 size="lg"
-                disabled={running}
+                disabled={running || ((Boolean(short) || unread.length > 0) && !confirmed)}
                 onClick={() => run()}
               >
                 {running
@@ -257,6 +315,8 @@ function BulkQr({ items, total }: { items: BulkItem[]; total: number }) {
               onClick={() => {
                 setUploads([])
                 setSkipped([])
+                setShort(null)
+                setPdf(false)
               }}
             >
               {finished ? "Done" : "Choose other files"}

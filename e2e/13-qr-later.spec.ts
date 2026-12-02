@@ -42,9 +42,11 @@ async function queuedEsimOrder() {
     })
     .select("id, public_token")
     .single()
+  // The lines are set up (numbers known); only the QR codes come later. An eSIM with neither
+  // its QR code nor its number cannot be delivered (2 Dec).
   await db().from("order_items").insert([
-    { order_id: order!.id, seq: 1 },
-    { order_id: order!.id, seq: 2 },
+    { order_id: order!.id, seq: 1, phone_number: "+1 (212) 555-0131" },
+    { order_id: order!.id, seq: 2, phone_number: "+1 (212) 555-0132" },
   ])
   return order!
 }

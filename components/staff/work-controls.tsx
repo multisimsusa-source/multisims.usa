@@ -115,7 +115,7 @@ const completeCopy: Record<
     description:
       "The QR codes, numbers and ICCIDs go to the customer by email and show on their order page straight away. A QR code you have not added yet can be added after delivering: the customer gets it by email then. This cannot be undone.",
     confirm: "Deliver now",
-    missing: "a QR code",
+    missing: "a QR code or phone number, or the carrier's file above,",
   },
   ship: {
     button: "Mark shipped",

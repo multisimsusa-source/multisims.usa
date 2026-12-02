@@ -84,6 +84,10 @@ test.describe.serial("Device details", () => {
     await agent.goto(`/agent/orders/${order.id}`)
     await agent.getByRole("button", { name: /^Claim/ }).first().click()
     await expectToast(agent, "Claimed")
+    // An eSIM needs its QR code or its number before it can be delivered.
+    await agent.getByLabel("Phone number").first().fill("+1 (212) 555-0151")
+    await agent.getByRole("button", { name: "Save", exact: true }).first().click()
+    await expectToast(agent, "Saved")
     await agent.getByRole("button", { name: "Mark complete and deliver" }).filter({ visible: true }).first().click()
     await agent.getByRole("alertdialog").getByRole("button", { name: "Deliver now" }).click()
     await expectToast(agent, "Delivered")

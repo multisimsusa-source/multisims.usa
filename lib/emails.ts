@@ -571,6 +571,21 @@ export function partialDeliveryEmail(
   }
 }
 
+/**
+ * The file with every eSIM's QR code for a line, added after the line was delivered. A link
+ * to the order page, where it downloads: never the file itself by email.
+ */
+export function deliveryFileEmail(order: Order, url: string, batchNumber?: number): Rendered {
+  const what = `${order.quantity} x ${orderTitle(order)}${order.days !== null ? `, ${formatDays(order.days)}` : ""}`
+  const heading = order.quantity > 1 ? "Your QR codes are ready" : "Your QR code is ready"
+  const lead = `The file with the QR ${order.quantity > 1 ? "codes" : "code"} for ${what} is on your order page. Download it there and scan each QR code with the phone it is for. Keep it private: anyone who scans a QR code can install that line.`
+  return {
+    subject: `${batchNumber ? `B-${batchNumber}: ` : ""}${heading} (${orderLabel(order)})`,
+    text: `${lead}\n\nOpen your order: ${url}`,
+    html: layout({ preheader: what, heading, body: p(esc(lead)), cta: { label: "Open your order", url } }),
+  }
+}
+
 /** A dealer's balance went up: their crypto top-up confirmed, or the owner added funds. */
 export function dealerFundsAddedEmail(amountCents: number, how: "topup" | "owner", note: string | null, walletUrl: string): Rendered {
   const heading = how === "topup" ? "Top-up received" : "Funds added"

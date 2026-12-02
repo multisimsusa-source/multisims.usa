@@ -8,10 +8,12 @@ import { z } from "zod"
 import type { ActionResult } from "@/lib/admin/result"
 import { requireStaff } from "@/lib/auth"
 import { isPhoneLike, tidyPhone } from "@/lib/format"
-import { notifyNewOrderToStaff, notifyOrderDelivered, notifyPartialDelivery, notifyQrReady, notifyTicketAnswered } from "@/lib/notify"
+import { notifyDeliveryFile, notifyNewOrderToStaff, notifyOrderDelivered, notifyPartialDelivery, notifyQrReady, notifyTicketAnswered } from "@/lib/notify"
 import { usToday } from "@/lib/plan-dates"
 import { createClient } from "@/lib/supabase/server"
+import { createServiceClient } from "@/lib/supabase/service"
 import { finishTicketUpload, startTicketUpload, type UploadTicket } from "@/lib/ticket-files"
+import { finishDeliveryUpload, startDeliveryUpload } from "@/lib/delivery-files"
 import type { Order, Ticket, TicketStatus } from "@/lib/types"
 
 /**
@@ -83,6 +85,28 @@ const itemSchema = z.object({
   tracking_number: z.string().trim().max(60, "Too long"),
 })
 
+/**
+ * What the QR image says, as read in the browser (its LPA activation code). The same code on
+ * another SIM of the order means the same eSIM twice: refused before anything is uploaded.
+ */
+async function checkQrText(orderId: string, itemId: string, formData: FormData): Promise<{ text: string | null } | { error: string }> {
+  const text = String(formData.get("qr_text") ?? "").trim().slice(0, 500)
+  if (!text) return { text: null }
+  const { data: same } = await createServiceClient()
+    .from("order_items")
+    .select("seq")
+    .eq("order_id", orderId)
+    .eq("qr_text", text)
+    .neq("id", itemId)
+    .limit(1)
+  if (same?.length) return { error: `This QR code is already on SIM ${same[0].seq} of this order. Each SIM needs its own.` }
+  return { text }
+}
+
+async function recordQrText(itemId: string, text: string | null) {
+  await createServiceClient().from("order_items").update({ qr_text: text }).eq("id", itemId)
+}
+
 /** Saves one SIM's details, uploading its QR image when one is attached. */
 export async function saveItem(itemId: string, formData: FormData): Promise<ActionResult> {
   await requireStaff()
@@ -104,8 +128,12 @@ export async function saveItem(itemId: string, formData: FormData): Promise<Acti
   if (!item) return { ok: false, error: "Unknown SIM" }
 
   let qrPath = ""
+  let qrText: string | null = null
   const file = formData.get("qr")
   if (file instanceof File && file.size > 0) {
+    const checked = await checkQrText(item.order_id, item.id, formData)
+    if ("error" in checked) return { ok: false, error: checked.error, fieldErrors: { qr: checked.error } }
+    qrText = checked.text
     const ext = QR_TYPES[file.type]
     if (!ext) return { ok: false, error: "Use a PNG, JPG or WebP image", fieldErrors: { qr: "Use a PNG, JPG or WebP image" } }
     if (file.size > QR_MAX) return { ok: false, error: "The image is over 2 MB", fieldErrors: { qr: "The image is over 2 MB" } }
@@ -125,6 +153,7 @@ export async function saveItem(itemId: string, formData: FormData): Promise<Acti
     p_tracking_number: parsed.data.tracking_number,
   })
   if (error) return fail(error)
+  if (qrPath) await recordQrText(itemId, qrText)
   refresh()
   return { ok: true, message: qrPath ? "QR code saved" : "Saved" }
 }
@@ -145,6 +174,8 @@ export async function addItemQr(itemId: string, formData: FormData): Promise<Act
   const supabase = await createClient()
   const { data: item } = await supabase.from("order_items").select("id, order_id").eq("id", itemId).maybeSingle()
   if (!item) return { ok: false, error: "Unknown SIM" }
+  const checked = await checkQrText(item.order_id, item.id, formData)
+  if ("error" in checked) return { ok: false, error: checked.error, fieldErrors: { qr: checked.error } }
   const path = `${item.order_id}/${item.id}-${randomUUID().slice(0, 8)}.${ext}`
   const { error: uploadError } = await supabase.storage.from("esim-qr").upload(path, file, { contentType: file.type })
   if (uploadError) {
@@ -156,6 +187,7 @@ export async function addItemQr(itemId: string, formData: FormData): Promise<Act
     await supabase.storage.from("esim-qr").remove([path])
     return fail(error)
   }
+  await recordQrText(itemId, checked.text)
   after(() => notifyQrReady(itemId))
   refresh()
   return { ok: true, message: "QR code saved and sent" }
@@ -177,6 +209,8 @@ export async function saveItemQr(itemId: string, formData: FormData): Promise<Ac
   const supabase = await createClient()
   const { data: item } = await supabase.from("order_items").select("id, order_id, phone_number, iccid, tracking_number").eq("id", itemId).maybeSingle()
   if (!item) return { ok: false, error: "Unknown SIM" }
+  const checked = await checkQrText(item.order_id, item.id, formData)
+  if ("error" in checked) return { ok: false, error: checked.error }
 
   const qrPath = `${item.order_id}/${item.id}-${randomUUID().slice(0, 8)}.${ext}`
   const { error: uploadError } = await supabase.storage.from("esim-qr").upload(qrPath, file, { contentType: file.type })
@@ -192,6 +226,7 @@ export async function saveItemQr(itemId: string, formData: FormData): Promise<Ac
     p_tracking_number: item.tracking_number ?? "",
   })
   if (error) return fail(error)
+  await recordQrText(item.id, checked.text)
   return { ok: true }
 }
 
@@ -404,4 +439,25 @@ export async function finishStaffTicketFile(ticketId: string, path: string): Pro
   if (!done.ok) return done
   refresh()
   return { ok: true }
+}
+
+/**
+ * The carrier's file with every eSIM's QR code for a line, uploaded once. Step one: a signed
+ * upload link. Any staff member may add it, also after delivery (like a late QR code).
+ */
+export async function startDeliveryFile(orderId: string, file: { type: string; size: number }): Promise<UploadTicket> {
+  await requireStaff()
+  if (!id.safeParse(orderId).success) return { ok: false, error: "Unknown order" }
+  return startDeliveryUpload(orderId, { type: String(file?.type ?? ""), size: Number(file?.size ?? 0) })
+}
+
+/** Step two: the file is in storage; record it, and tell the buyer if the line is already delivered. */
+export async function finishDeliveryFile(orderId: string, path: string, name: string): Promise<ActionResult> {
+  const me = await requireStaff()
+  if (!id.safeParse(orderId).success) return { ok: false, error: "Unknown order" }
+  const done = await finishDeliveryUpload(orderId, String(path ?? ""), String(name ?? ""), me.id)
+  if (!done.ok) return done
+  after(() => notifyDeliveryFile(orderId))
+  refresh()
+  return { ok: true, message: "File added" }
 }

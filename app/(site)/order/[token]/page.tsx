@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 import {
   ArrowSquareOutIcon,
   CheckIcon,
+  DownloadSimpleIcon,
   PackageIcon,
   QrCodeIcon,
 } from "@phosphor-icons/react/ssr"
@@ -68,6 +69,7 @@ import { SupportPanel } from "./support-panel"
 import { MediaUpload } from "@/components/patterns/media-upload"
 import { MAX_TICKET_FILES } from "@/lib/media"
 import { listTicketFiles } from "@/lib/ticket-files"
+import { listDeliveryFiles } from "@/lib/delivery-files"
 import { getServiceOffers } from "@/lib/services"
 import { minimumOrderCents } from "@/lib/payments"
 
@@ -128,11 +130,13 @@ async function OrderView({
   // Each delivered line's plan dates, refills of the same number included.
   // Only delivered SIMs: a refill still in progress must not show what we know about a number
   // someone typed (another customer's line, its end date).
-  const [timers, ticketFiles, serviceOffers] = await Promise.all([
+  const [timers, ticketFiles, serviceOffers, deliveryFileMap] = await Promise.all([
     getLineTimers(createServiceClient(), items.filter((i) => i.status === "fulfilled")),
     listTicketFiles(tickets.map((t) => t.id)),
     getServiceOffers(),
+    esim && order.kind === "line" && order.status !== "cancelled" ? listDeliveryFiles([order.id]) : Promise.resolve(new Map()),
   ])
+  const deliveryFiles: { id: string; file_name: string; url: string }[] = deliveryFileMap.get(order.id) ?? []
   const carrierOffers = order.channel === "website" ? serviceOffers.filter((o) => o.carrier_name === order.carrier_name) : []
   const serviceMinimum = carrierOffers.length
     ? await createServiceClient()
@@ -354,6 +358,22 @@ async function OrderView({
                 ? "SIM cards"
                 : "SIM card"}
           </h2>
+          {deliveryFiles.length ? (
+            <div className="mt-4 flex flex-col gap-3 rounded-xl border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm">
+                <span className="font-medium">All your QR codes in one file.</span>{" "}
+                <span className="text-muted-foreground">Download it, then scan each QR code with the phone it is for.</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {deliveryFiles.map((f) => (
+                  <a key={f.id} href={f.url} className={buttonVariants({ variant: "outline", size: "lg" })}>
+                    <DownloadSimpleIcon data-icon="inline-start" />
+                    {deliveryFiles.length > 1 ? f.file_name : "Download QR codes"}
+                  </a>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <ul className="mt-4 grid gap-4">
             {shown.map((item) => (
               <li key={item.id}>

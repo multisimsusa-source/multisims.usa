@@ -2,6 +2,7 @@ import { DeviceDetails } from "@/components/patterns/device-details"
 import { PhotoUpload } from "@/components/patterns/photo-upload"
 import { deviceFields, deviceShortLabel, type PlanType } from "@/lib/device"
 import { listOrderPhotos, MAX_ORDER_PHOTOS, type OrderPhoto } from "@/lib/order-photos"
+import { listDeliveryFiles, type DeliveryFile } from "@/lib/delivery-files"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -113,9 +114,11 @@ async function BatchDetail({
     ])
   // Device details: which fields each plan asks for, and the lines' photos.
   const planIds = [...new Set(batch.orders.map((o) => o.plan_id).filter((x): x is string => Boolean(x)))]
-  const [{ data: planRows }, photosByOrder] = await Promise.all([
+  const [{ data: planRows }, photosByOrder, filesByOrder] = await Promise.all([
     planIds.length ? createServiceClient().from("plans").select("id, plan_type").in("id", planIds) : Promise.resolve({ data: [] as { id: string; plan_type: string }[] }),
     listOrderPhotos(batch.orders.map((o) => o.id)),
+    // The carrier's file with all of a line's QR codes, when the team sent one.
+    listDeliveryFiles(batch.orders.filter((o) => o.product_type === "esim" && o.kind === "line").map((o) => o.id)),
   ])
   const planTypes = new Map((planRows ?? []).map((p) => [p.id, p.plan_type as PlanType]))
   const reviews = new Map<string, GivenReview>()
@@ -207,6 +210,7 @@ async function BatchDetail({
               timers={timers}
               planType={order.plan_id ? (planTypes.get(order.plan_id) ?? "daily") : null}
               photos={photosByOrder.get(order.id) ?? []}
+              files={filesByOrder.get(order.id) ?? []}
             />
           ))}
 
@@ -324,6 +328,7 @@ function LineCard({
   timers,
   planType = null,
   photos = [],
+  files = [],
 }: {
   order: BatchOrder
   items: BatchItem[]
@@ -336,6 +341,8 @@ function LineCard({
   /** The plan's type, for which device details to ask; null for SIM cards on their own. */
   planType?: PlanType | null
   photos?: OrderPhoto[]
+  /** The carrier's file with every QR code of this line. */
+  files?: DeliveryFile[]
 }) {
   // Device details and photos while the line's SIMs are still to be delivered.
   const fields = planType && order.kind === "line" ? deviceFields(planType, order.product_type) : []
@@ -392,6 +399,21 @@ function LineCard({
           <CustomerStatusTag status={status} />
         </div>
       </header>
+      {files.length && order.status !== "cancelled" ? (
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-5">
+            {files.map((f) => (
+              <a
+                key={f.id}
+                href={f.url}
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-10")}
+              >
+                <DownloadSimpleIcon data-icon="inline-start" />
+                {files.length > 1 ? f.file_name : "Download all QR codes"}
+                <span className="sr-only"> for {orderLabel(order)}</span>
+              </a>
+            ))}
+          </div>
+        ) : null}
       <ul className="divide-y">
         {items.map((item) => {
           const itemStatus = customerItemStatus(order, item)
@@ -461,7 +483,7 @@ function LineCard({
                     <ArrowSquareOutIcon data-icon="inline-end" />
                   </a>
                 ) : esim && item.status === "fulfilled" && !replaced ? (
-                  <span className="text-sm text-muted-foreground">QR code on its way</span>
+                  <span className="text-sm text-muted-foreground">{files.length ? "In the QR code file" : "QR code on its way"}</span>
                 ) : null}
               </div>
             </li>

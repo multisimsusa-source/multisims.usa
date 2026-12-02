@@ -18,6 +18,8 @@ import { KeyValue, Panel } from "@/components/patterns/panel"
 import { Notice } from "@/components/patterns/notice"
 import { Age } from "@/components/staff/age"
 import { BulkTools } from "@/components/staff/bulk-tools"
+import { DeliveryFilePanel } from "@/components/staff/delivery-file"
+import { listDeliveryFiles } from "@/lib/delivery-files"
 import { ItemForm } from "@/components/staff/item-form"
 import { itemReady, type ItemNeed } from "@/lib/staff/item-need"
 import {
@@ -151,7 +153,9 @@ export async function OrderWorkspace({
   const canReplace = allowance.used < allowance.limit
   const supabase = await createClient()
   // A refill's proposed dates, and every delivered line's timer.
-  const [refillDates, timers, photoMap] = await Promise.all([
+  // A bulk eSIM line can carry the carrier's file with every QR code.
+  const takesFile = esim && order.kind === "line" && order.status !== "cancelled"
+  const [refillDates, timers, photoMap, fileMap] = await Promise.all([
     refill && order.status !== "fulfilled" && order.status !== "cancelled"
       ? supabase.rpc("refill_dates_for_order", { p_order_id: order.id }).then(({ data }) =>
           new Map(((data ?? []) as { item_id: string; current_ends_on: string | null; starts_on: string; ends_on: string }[]).map((r) => [r.item_id, r]))
@@ -160,7 +164,12 @@ export async function OrderWorkspace({
     getLineTimers(supabase, items.filter((i) => i.status === "fulfilled")),
     // Photos the buyer added; a replacement shows the original order's.
     listOrderPhotos([order.replacement_of ?? order.id]),
+    takesFile ? listDeliveryFiles([order.id]) : Promise.resolve(new Map()),
   ])
+  const deliveryFiles = fileMap.get(order.id) ?? []
+  // An eSIM's QR may follow after delivery, but an eSIM with neither its QR nor its number is
+  // never delivered, unless the carrier's file is on the line (complete_order checks the same).
+  const blocking = need === "qr" ? (deliveryFiles.length ? 0 : working.filter((i) => !i.qr_path && !i.phone_number).length) : missing
   const photos = photoMap.get(order.replacement_of ?? order.id) ?? []
   const asksDevice = order.kind === "line" || order.kind === "activation"
 
@@ -211,8 +220,8 @@ export async function OrderWorkspace({
           need={need}
           canClaim={canClaim}
           canWork={canWork}
-          missing={missing}
-          noQr={noQr}
+          missing={blocking}
+          noQr={deliveryFiles.length ? 0 : noQr}
           cardOnly={order.kind === "card_only"}
           partial={partial}
           unit={unit}
@@ -332,6 +341,14 @@ export async function OrderWorkspace({
               current={tracking}
               editable={canWork && !activation}
               suggested={tracking ? null : (batch?.tracking ?? null)}
+            />
+          ) : null}
+          {takesFile && (canWork || order.status === "fulfilled") ? (
+            <DeliveryFilePanel
+              orderId={order.id}
+              files={deliveryFiles.map((f: { id: string; file_name: string; url: string }) => ({ id: f.id, file_name: f.file_name, url: f.url }))}
+              delivered={order.status === "fulfilled"}
+              quantity={order.quantity}
             />
           ) : null}
           {canWork && working.length >= 2 && !refill ? (

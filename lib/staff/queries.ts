@@ -1,5 +1,6 @@
 import "server-only"
 
+import { ordersWithDeliveryFile } from "@/lib/delivery-files"
 import { createClient } from "@/lib/supabase/server"
 import type { Order, OrderItem, OrderStatus, Payment, Ticket, TicketStatus } from "@/lib/types"
 
@@ -100,7 +101,9 @@ export async function listQrToAdd(): Promise<QrToAdd[]> {
     if (found) found.missing += 1
     else byOrder.set(row.order.id, { order: row.order, missing: 1, deliveredAt: row.fulfilled_at })
   }
-  return [...byOrder.values()]
+  // A line whose QR codes went out as one file has nothing left to add.
+  const withFile = await ordersWithDeliveryFile([...byOrder.keys()])
+  return [...byOrder.values()].filter((q) => !withFile.has(q.order.id))
 }
 
 export type OrderFilters = {
