@@ -42,7 +42,7 @@ async function DealerDetail({ params }: Pick<PageProps<"/admin/dealers/[id]">, "
   if (!data) notFound()
   const dealer = data as DealerWithLogin
 
-  const [wallet, ledger, { data: cardRows }, { data: cardOverrides }, { data: packages }, { data: overrides }, { data: batches }, { data: serviceRows }, { data: serviceOverrides }] = await Promise.all([
+  const [wallet, ledger, { data: cardRows }, { data: cardOverrides }, { data: packages }, { data: overrides }, { data: batches }, { data: serviceRows }, { data: serviceOverrides }, { data: refillOverrides }] = await Promise.all([
     getWallet(supabase, id),
     listLedger(supabase, id, 100),
     supabase.from("sim_cards").select("carrier_id, price_cents, wholesale_price_cents, carrier:carriers!inner(name, display_order, active)").eq("active", true),
@@ -59,7 +59,9 @@ async function DealerDetail({ params }: Pick<PageProps<"/admin/dealers/[id]">, "
       .select("carrier_id, service_code, price_cents, wholesale_price_cents, carrier:carriers!inner(name, display_order, active), service:services!inner(name, display_order)")
       .eq("active", true),
     supabase.from("dealer_service_prices").select("carrier_id, service_code, price_cents").eq("dealer_id", id),
+    supabase.from("dealer_refill_prices").select("day_package_id, price_cents").eq("dealer_id", id),
   ])
+  const refillOverride = new Map((refillOverrides ?? []).map((o) => [o.day_package_id as string, o.price_cents as number]))
 
   const override = new Map((overrides ?? []).map((o) => [o.day_package_id as string, o.price_cents as number]))
   type PackageRow = {
@@ -91,6 +93,7 @@ async function DealerDetail({ params }: Pick<PageProps<"/admin/dealers/[id]">, "
       retailCents: p.price_cents,
       wholesaleCents: p.wholesale_price_cents,
       dealerCents: override.get(p.id) ?? null,
+      refillCents: refillOverride.get(p.id) ?? null,
     }))
 
   const cardOverride = new Map((cardOverrides ?? []).map((o) => [o.carrier_id as string, o.price_cents as number]))

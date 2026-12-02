@@ -136,7 +136,7 @@ test.describe.serial("Refill and the plan timer", () => {
     const owner = await pageAs(browser, "owner")
     // From the Refills page (one switch per plan, saved at once) and from the plan page.
     await owner.goto("/admin/refills")
-    await expect(owner.getByText("Refills use the plan's own prices.")).toBeVisible()
+    await expect(owner.getByText(/Dealers pay their own refill price if you set one/)).toBeVisible()
     await owner.getByRole("switch", { name: "Offer E2E Unlimited for refills" }).click()
     await expectToast(owner, "Offered for refills")
     const card = await plan("E2E Card")

@@ -8,7 +8,7 @@ import { AdminPageHeader } from "@/components/admin/page-header"
 import { FormSkeleton } from "@/components/admin/skeletons"
 import { EmptyState } from "@/components/patterns/empty-state"
 import { requireRole } from "@/lib/auth"
-import { getDealerCatalog, getOrderingTerms } from "@/lib/dealer-orders"
+import { getDealerRefillCatalog, getOrderingTerms } from "@/lib/dealer-orders"
 import { getWallet } from "@/lib/dealers"
 import { createClient } from "@/lib/supabase/server"
 import { createServiceClient } from "@/lib/supabase/service"
@@ -33,14 +33,13 @@ export default function DealerRefillPage() {
 async function Builder() {
   const profile = await requireRole("dealer")
   const supabase = await createClient()
-  const [catalog, terms, wallet, { data: refillable }] = await Promise.all([
-    getDealerCatalog(supabase),
+  const [plans, terms, wallet, { data: refillable }] = await Promise.all([
+    getDealerRefillCatalog(supabase),
     getOrderingTerms(profile.id),
     getWallet(supabase, profile.id),
     createServiceClient().from("plans").select("id").eq("refillable", true).eq("published", true),
   ])
   const ids = new Set((refillable ?? []).map((p) => p.id as string))
-  const plans = catalog.filter((r) => ids.has(r.plan_id))
 
   if (!plans.length) {
     return (

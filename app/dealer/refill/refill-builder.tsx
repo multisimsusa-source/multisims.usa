@@ -16,7 +16,7 @@ import { WalletMeter } from "@/components/dealer/wallet-meter"
 import { ActionBar } from "@/components/patterns/action-bar"
 import { FormCard, FormSection } from "@/components/patterns/form-section"
 import { Notice } from "@/components/patterns/notice"
-import type { DealerCatalogRow } from "@/lib/dealer-orders"
+import type { DealerRefillRow } from "@/lib/dealer-orders"
 import { formatDays, formatPrice } from "@/lib/format"
 import { placeDealerRefill } from "./actions"
 import { parseLines, problemText } from "@/lib/number-paste"
@@ -34,7 +34,7 @@ export function RefillBuilder({
   callingCents,
   availableCents,
 }: {
-  catalog: DealerCatalogRow[]
+  catalog: DealerRefillRow[]
   callingCents: number | null
   availableCents: number
 }) {
@@ -145,8 +145,22 @@ export function RefillBuilder({
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm font-medium">Line {n}</p>
                     <div className="flex items-center gap-1">
-                      <span className="tabular font-mono text-sm" aria-label={`Line ${n} subtotal`}>
-                        {formatPrice(subtotal)}
+                      {/* The price per number, then the line's subtotal once numbers are in. */}
+                      <span className="text-right text-sm" aria-label={`Line ${n} price`}>
+                        {each ? (
+                          numbers.length ? (
+                            <>
+                              <span className="tabular font-mono text-muted-foreground">
+                                {numbers.length} x {formatPrice(each)} ={" "}
+                              </span>
+                              <span className="tabular font-mono font-medium">{formatPrice(subtotal)}</span>
+                            </>
+                          ) : (
+                            <span className="tabular font-mono font-medium">{formatPrice(each)} each</span>
+                          )
+                        ) : (
+                          <span className="tabular font-mono">{formatPrice(0)}</span>
+                        )}
                       </span>
                       {lines.length > 1 ? (
                         <Button
@@ -196,7 +210,7 @@ export function RefillBuilder({
                     <Field>
                       <FieldLabel htmlFor={`days-${line.key}`}>Length</FieldLabel>
                       <Select
-                        items={(plan?.packages ?? []).map((p) => ({ value: p.id, label: `${formatDays(p.days)}, ${formatPrice(p.price_cents)}` }))}
+                        items={(plan?.packages ?? []).map((p) => ({ value: p.id, label: formatDays(p.days) }))}
                         value={line.packageId}
                         onValueChange={(v) => v && update(line.key, { packageId: String(v) })}
                         disabled={!plan}

@@ -340,6 +340,61 @@ test.describe.serial("Edge cases, 25 Nov", () => {
     expect((offers as { service_code: string; price_cents: number }[]).find((o) => o.service_code === "number_change")?.price_cents).toBe(300)
   })
 
+  test("2 Dec: a dealer's own refill price, charged on the refill; the price sits at the line's top right", async ({ browser }) => {
+    type Row = { day_package_id: string; carrier_name: string; plan_name: string; days: number; price_cents: number }
+    const dealer = await as(DEALER)
+    const { data: before } = await dealer.rpc("dealer_refill_catalog")
+    const row = (before as Row[])[0]
+    expect(row).toBeTruthy()
+    const refillCents = row.price_cents + 123
+    const planTitle = `${row.carrier_name} ${row.plan_name}`
+    const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+    const owner = await pageAs(browser, "owner")
+    await owner.goto(`/admin/dealers/${dealerId}`)
+    await owner.getByRole("button", { name: planTitle }).first().click()
+    await owner.locator(`input[name="refill:${row.day_package_id}"]`).fill((refillCents / 100).toFixed(2))
+    await owner.getByRole("button", { name: "Save prices" }).click()
+    await expectToast(owner, /saved/i)
+    const { data: after } = await dealer.rpc("dealer_refill_catalog")
+    expect((after as Row[]).find((r) => r.day_package_id === row.day_package_id)?.price_cents).toBe(refillCents)
+    // A new line on the same length still costs what it did.
+    const { data: catalog } = await dealer.rpc("dealer_catalog")
+    expect((catalog as Row[]).find((r) => r.day_package_id === row.day_package_id)?.price_cents).toBe(row.price_cents)
+
+    const page = await signIn(browser, DEALER, PHONE)
+    await page.goto("/dealer/refill")
+    await choose(page, page.locator('[id^="plan-"]').first(), planTitle)
+    await choose(page, page.locator('[id^="days-"]').first(), `${row.days} days`)
+    // The length box says the days only; the price is at the line's top right.
+    await expect(page.locator('[id^="days-"]').first()).not.toContainText("$")
+    await expect(page.getByLabel("Line 1 price")).toHaveText(`${money(refillCents)} each`)
+    await page.getByLabel("Numbers", { exact: true }).first().fill(["(305) 555-0811", "(305) 555-0812"].join("\n"))
+    await expect(page.getByLabel("Line 1 price")).toHaveText(`2 x ${money(refillCents)} = ${money(refillCents * 2)}`)
+    await expectNoHorizontalScroll(page)
+    await page.screenshot({ path: `${SHOTS}/edge-dealer-refill-price-phone.png`, fullPage: true })
+    await page.getByRole("button", { name: "Place refill" }).filter({ visible: true }).first().click()
+    await expectToast(page, /placed/)
+    const { data: order } = await db()
+      .from("orders")
+      .select("unit_price_cents, total_cents")
+      .eq("dealer_id", dealerId)
+      .eq("kind", "refill")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .single()
+    expect(order).toMatchObject({ unit_price_cents: refillCents, total_cents: refillCents * 2 })
+
+    // Clearing it puts the refill back to the new-line price.
+    await owner.reload()
+    await owner.getByRole("button", { name: planTitle }).first().click()
+    await owner.locator(`input[name="refill:${row.day_package_id}"]`).fill("")
+    await owner.getByRole("button", { name: "Save prices" }).click()
+    await expect
+      .poll(async () => ((await dealer.rpc("dealer_refill_catalog")).data as Row[]).find((r) => r.day_package_id === row.day_package_id)?.price_cents)
+      .toBe(row.price_cents)
+  })
+
   test("the new pages fit a phone, in dark mode too", async ({ browser }) => {
     const owner = await pageAs(browser, "owner", PHONE)
     await owner.emulateMedia({ colorScheme: "dark" })

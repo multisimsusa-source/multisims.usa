@@ -188,12 +188,14 @@ export type PriceRow = {
   plan: string
   sellsEsim: boolean
   sellsSim: boolean
-  /** Offered for refills: the same prices apply to refills. */
+  /** Offered for refills: the length then also has this dealer's refill price. */
   refillable: boolean
   days: number
   retailCents: number
   wholesaleCents: number | null
   dealerCents: number | null
+  /** This dealer's refill price; null means a refill costs what a new line does. */
+  refillCents: number | null
 }
 
 /** A carrier's SIM card on its own, as this dealer pays for it. */
@@ -411,18 +413,30 @@ export function DealerPricesForm({ dealerId, rows, cards, services = [] }: { dea
                 </span>
               </AccordionTrigger>
               <AccordionContent keepMounted className="max-w-none pb-4 text-foreground">
-                <div className="hidden grid-cols-[1fr_6rem_6rem_9rem] gap-4 pb-2 text-xs font-medium text-muted-foreground sm:grid">
+                <div
+                  className={cn(
+                    "hidden gap-4 pb-2 text-xs font-medium text-muted-foreground sm:grid",
+                    g.first.refillable ? "grid-cols-[1fr_6rem_6rem_8rem_8rem]" : "grid-cols-[1fr_6rem_6rem_9rem]"
+                  )}
+                >
                   <span>Length</span>
                   <span className="text-right">Retail</span>
                   <span className="text-right">Wholesale</span>
                   <span>Special price</span>
+                  {g.first.refillable ? <span>Refill price</span> : null}
                 </div>
                 <ul className="flex flex-col gap-2">
                   {g.rows.map((r) => {
                     const name = `price:${r.packageId}`
                     const error = errors[name]
                     return (
-                      <li key={r.packageId} className="grid grid-cols-[1fr_9rem] items-center gap-x-4 gap-y-1 sm:grid-cols-[1fr_6rem_6rem_9rem]">
+                      <li
+                        key={r.packageId}
+                        className={cn(
+                          "grid grid-cols-[1fr_9rem] items-center gap-x-4 gap-y-1",
+                          r.refillable ? "sm:grid-cols-[1fr_6rem_6rem_8rem_8rem]" : "sm:grid-cols-[1fr_6rem_6rem_9rem]"
+                        )}
+                      >
                         <div className="text-sm">
                           <label htmlFor={name}>{formatDays(r.days)}</label>
                           <span className="block text-xs text-muted-foreground sm:hidden">
@@ -454,15 +468,37 @@ export function DealerPricesForm({ dealerId, rows, cards, services = [] }: { dea
                             className="font-mono tabular"
                           />
                         </div>
-                        {error ? (
+                        {r.refillable ? (
+                          <div className="col-start-2 sm:col-start-auto">
+                            <label htmlFor={`refill:${r.packageId}`} className="block pb-1 text-xs text-muted-foreground sm:sr-only">
+                              Refill price
+                            </label>
+                            <Input
+                              id={`refill:${r.packageId}`}
+                              name={`refill:${r.packageId}`}
+                              inputMode="decimal"
+                              autoComplete="off"
+                              placeholder="Same"
+                              defaultValue={centsToInput(r.refillCents)}
+                              aria-invalid={Boolean(errors[`refill:${r.packageId}`]) || undefined}
+                              className="font-mono tabular"
+                            />
+                          </div>
+                        ) : null}
+                        {error || errors[`refill:${r.packageId}`] ? (
                           <p id={`${name}-error`} className="col-span-full text-sm text-danger-ink">
-                            {error}
+                            {error ?? errors[`refill:${r.packageId}`]}
                           </p>
                         ) : null}
                       </li>
                     )
                   })}
                 </ul>
+                {g.first.refillable ? (
+                  <p className="pt-3 text-xs text-muted-foreground">
+                    Refill price: what this dealer pays to refill a number. Empty: the same as a new line.
+                  </p>
+                ) : null}
               </AccordionContent>
             </AccordionItem>
           )
@@ -477,7 +513,7 @@ export function DealerPricesForm({ dealerId, rows, cards, services = [] }: { dea
       >
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {dirty ? <span className="font-medium text-warning-ink">Unsaved changes. </span> : null}
-          Open a plan, SIM cards or Services to set special prices. An empty box uses the wholesale price.
+          Open a plan, SIM cards or Services to set special prices. An empty special price uses the wholesale price; an empty refill price, the same as a new line.
         </p>
         <Button type="submit" size="lg" disabled={pending || !dirty}>
           {pending ? "Saving..." : "Save prices"}

@@ -23,6 +23,19 @@ export type DealerCatalogRow = {
   sells_sim: boolean
 }
 
+/** A plan length a dealer can refill, at their refill price. */
+export type DealerRefillRow = Pick<DealerCatalogRow, "day_package_id" | "plan_id" | "carrier_name" | "plan_name" | "days" | "price_cents">
+
+/**
+ * What this dealer can refill: refill plans priced for them, at their refill price (their
+ * own refill price, else what they pay for a new line). The same price place_dealer_refill
+ * charges.
+ */
+export async function getDealerRefillCatalog(db: SupabaseClient): Promise<DealerRefillRow[]> {
+  const { data } = await db.rpc("dealer_refill_catalog")
+  return (data ?? []) as DealerRefillRow[]
+}
+
 /** Prices that apply to a whole order rather than one package. */
 export type OrderingTerms = {
   shipping_fee_cents: number

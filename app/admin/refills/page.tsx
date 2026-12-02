@@ -20,7 +20,7 @@ export default function RefillsPage() {
     <>
       <AdminPageHeader
         title="Refills"
-        description="Refills use the plan's own prices. Customers pay the customer price. Dealers pay the wholesale price, or their own special price set in Dealers."
+        description="Customers pay the plan's customer price for a refill. Dealers pay their own refill price if you set one (Dealers, then the dealer's Prices), else what they pay for a new line: their special price or the wholesale price below."
       />
       <Suspense fallback={<ListSkeleton rows={6} />}>
         <RefillPlans />
