@@ -26,7 +26,7 @@ export default function OpengraphImage() {
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
           <div style={{ fontSize: 76, fontWeight: 700, letterSpacing: -2, lineHeight: 1.05, maxWidth: 900 }}>
-            US SIM cards and eSIMs, ready before you land.
+            US SIM cards and eSIMs, ready before you land
           </div>
           <div style={{ fontSize: 30, color: "#6b6170" }}>
             T-Mobile, Verizon, AT&T and more. Choose your days, pay, connect.

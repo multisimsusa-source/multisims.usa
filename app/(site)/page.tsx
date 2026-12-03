@@ -120,7 +120,7 @@ export default async function HomePage() {
           <div className="lg:relative lg:isolate lg:col-start-1 lg:row-start-1 lg:flex lg:min-h-[41rem] lg:items-center lg:overflow-hidden lg:rounded-xl">
             <div className="max-w-xl lg:max-w-[calc(100%-25rem)] lg:p-12 lg:pr-0 xl:max-w-xl xl:p-14">
               <h1 className="enter text-[2.6rem] leading-[1.05] font-semibold sm:text-6xl lg:text-white">
-                US SIM cards and eSIMs, ready before you land.
+                US SIM cards and eSIMs, ready before you land
               </h1>
               <p className="enter mt-5 max-w-[44ch] text-lg text-muted-foreground [--enter-delay:120ms] lg:text-white/80">
                 {carrierNames.length
@@ -211,7 +211,7 @@ export default async function HomePage() {
               id="partners"
               className="shrink-0 font-sans text-sm font-medium tracking-normal text-muted-foreground"
             >
-              Trusted network partners
+              Networks we sell lines on
             </h2>
             <ul className="flex flex-1 flex-wrap items-center justify-center gap-x-10 gap-y-5 sm:gap-x-12 lg:justify-between">
               {carriersWithPlans.map((carrier) => (
@@ -502,7 +502,7 @@ export default async function HomePage() {
                     placeholder="blur"
                     sizes="(min-width: 1152px) 264px, (min-width: 1024px) 23vw, 50vw"
                     className={cn(
-                      "object-cover transition-transform duration-700 ease-out-expo group-hover:scale-[1.05] motion-reduce:transition-none",
+                      "object-cover",
                       trip.position
                     )}
                   />
@@ -725,7 +725,7 @@ export default async function HomePage() {
               id="close"
               className="max-w-lg text-4xl font-semibold text-white sm:text-5xl"
             >
-              Land with a working US number.
+              Land with a working US number
             </h2>
             <p className="mt-4 max-w-md text-lg text-white/80">
               Choose a carrier and the days you need. eSIM QR codes arrive by
@@ -887,9 +887,8 @@ function ProductPanel(props: {
   )
 }
 
-/** Photos inside cards lean in a little on hover; still for reduced motion. */
-const photoHover =
-  "object-cover transition-transform duration-700 ease-out-expo group-hover:scale-[1.04] motion-reduce:transition-none dark:brightness-90"
+/** Photos inside cards stay still on hover: the card's own hover state is enough. */
+const photoHover = "object-cover dark:brightness-90"
 
 /** One plan per carrier, up to six, so the slice shows the range of networks. */
 function pickShowcase<T extends { carrier: { id: string } }>(plans: T[]) {
