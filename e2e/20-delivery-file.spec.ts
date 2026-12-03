@@ -145,6 +145,27 @@ test.describe.serial("Bulk eSIM QR codes, never wrong", () => {
     await expect(agent.getByText(`MS-${number!.number}`)).toHaveCount(0)
   })
 
+  test("3 Dec: any file type, over the old 25 MB, goes up in parts and the dealer downloads it", async ({ browser }) => {
+    const owner = await pageAs(browser, "owner")
+    await owner.goto(`/admin/orders/${line.orderId}`)
+    const big = { name: "T-Mobile eSIMs.zip", mimeType: "application/zip", buffer: Buffer.alloc(30 * 1024 * 1024, 7) }
+    await owner.locator('section[aria-labelledby="delivery-file"] input[type="file"]').setInputFiles([big])
+    await expect(owner.getByText(/of 30\.0 MB \(\d+%\)\. Keep this page open\./)).toBeVisible()
+    await expectToast(owner, "File added and sent to the buyer")
+    const { data: row } = await db().from("order_delivery_files").select("size_bytes, content_type").eq("order_id", line.orderId).eq("file_name", "T-Mobile eSIMs.zip").single()
+    expect(row).toEqual({ size_bytes: 30 * 1024 * 1024, content_type: "application/zip" })
+
+    const dealer = await signIn(browser, DEALER, PHONE)
+    await dealer.goto(`/dealer/orders/${line.batchId}`)
+    const link = dealer.getByRole("link", { name: /T-Mobile eSIMs\.zip/ })
+    await expect(link).toBeVisible()
+    const res = await dealer.request.get((await link.getAttribute("href"))!)
+    expect(res.ok()).toBe(true)
+    // Served only as a download, whatever the type.
+    expect(res.headers()["content-disposition"] ?? "").toContain("attachment")
+    expect((await res.body()).length).toBe(30 * 1024 * 1024)
+  })
+
   test("a file added after delivery (the fix for MS-10051 and MS-10052) is sent once; others cannot see it", async ({ browser }) => {
     // An eSIM line delivered without its file, as happened: numbers only, so it could go out.
     const late = await esimLine(2)
@@ -171,8 +192,13 @@ test.describe.serial("Bulk eSIM QR codes, never wrong", () => {
     const env = supabaseTarget()
     expect((await fetch(`${env.url}/storage/v1/object/public/delivery-files/${row!.path}`)).ok).toBe(false)
     expect((await mine.from("order_delivery_files").insert({ order_id: late.orderId, path: "x/y.pdf", file_name: "y.pdf", content_type: "application/pdf", size_bytes: 1 })).error).not.toBeNull()
-    // Only an eSIM line takes a file: the bucket refuses other types too.
-    const { data: signed } = await db().storage.from("delivery-files").createSignedUploadUrl(`${late.orderId}/x.html`)
-    expect((await db().storage.from("delivery-files").uploadToSignedUrl(signed!.path, signed!.token, Buffer.from("<b>x</b>"), { contentType: "text/html" })).error).not.toBeNull()
+    // Any type is kept, but only ever as a download: an HTML file never opens as a page.
+    const page = await signIn(browser, DEALER, PHONE)
+    const { data: batch } = await db().from("orders").select("batch_id").eq("id", late.orderId).single()
+    await owner.locator('section[aria-labelledby="delivery-file"] input[type="file"]').setInputFiles([{ name: "notes.html", mimeType: "text/html", buffer: Buffer.from("<script>alert(1)</script>") }])
+    await expectToast(owner, "File added and sent to the buyer")
+    await page.goto(`/dealer/orders/${batch!.batch_id}`)
+    const html = await page.request.get((await page.getByRole("link", { name: /notes\.html/ }).getAttribute("href"))!)
+    expect(html.headers()["content-disposition"] ?? "").toContain("attachment")
   })
 })

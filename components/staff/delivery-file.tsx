@@ -2,23 +2,21 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { FilePdfIcon, ImageIcon, UploadSimpleIcon } from "@phosphor-icons/react"
+import { FileIcon, FilePdfIcon, ImageIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { finishDeliveryFile, startDeliveryFile } from "@/app/agent/actions"
-import { createClient } from "@/lib/supabase/browser"
+import { formatBytes, resumableUpload, uploadErrorMessage, type UploadProgress } from "@/lib/resumable-upload"
 import { cn } from "@/lib/utils"
-
-const ACCEPT = ["application/pdf", "image/png", "image/jpeg", "image/webp"]
-const MAX_BYTES = 25 * 1024 * 1024
 
 export type StaffDeliveryFile = { id: string; file_name: string; url: string }
 
 /**
- * The carrier's file with every eSIM's QR code for this line (a PDF, or one image), uploaded
- * as it is and delivered as one download. Never cut into pages: the SIMs keep their own QR
- * boxes for when the carrier sends one image per SIM.
+ * The carrier's file with every eSIM's QR code for this line, uploaded as it is and delivered
+ * as one download. Any file type, any size: large files go up in 6 MB parts and resume after a
+ * dropped connection. Never cut into pages: the SIMs keep their own QR boxes for when the
+ * carrier sends one image per SIM.
  */
 export function DeliveryFilePanel({
   orderId,
@@ -35,27 +33,37 @@ export function DeliveryFilePanel({
   const inputId = React.useId()
   const [pending, setPending] = React.useState(false)
   const [dragging, setDragging] = React.useState(false)
+  const [progress, setProgress] = React.useState<UploadProgress | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
 
   const upload = async (file: File | undefined) => {
     if (!file) return
-    if (!ACCEPT.includes(file.type)) return void toast.error("Use a PDF, or a PNG, JPG or WebP image")
-    if (file.size > MAX_BYTES) return void toast.error("The file is over 25 MB")
+    if (file.size === 0) return void toast.error("That file is empty")
     setPending(true)
+    setError(null)
+    setProgress({ sent: 0, total: file.size })
     try {
-      const ticket = await startDeliveryFile(orderId, { type: file.type, size: file.size })
-      if (!ticket.ok) return void toast.error(ticket.error)
-      const { error } = await createClient().storage.from("delivery-files").uploadToSignedUrl(ticket.path, ticket.token, file, { contentType: file.type })
-      if (error) return void toast.error("The upload did not finish. Check your connection and try again.")
+      const ticket = await startDeliveryFile(orderId, { name: file.name, size: file.size })
+      if (!ticket.ok) throw new Error(ticket.error)
+      try {
+        await resumableUpload({ bucket: "delivery-files", path: ticket.path, token: ticket.token, file, onProgress: setProgress })
+      } catch (e) {
+        throw new Error(uploadErrorMessage(e))
+      }
       const result = await finishDeliveryFile(orderId, ticket.path, file.name)
-      if (!result.ok) return void toast.error(result.error)
+      if (!result.ok) throw new Error(result.error)
       toast.success(delivered ? "File added and sent to the buyer" : "File added. It goes to the buyer when you deliver.")
       router.refresh()
-    } catch {
-      toast.error("The upload did not finish. Check your connection and try again.")
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "The upload did not finish. Try again."
+      setError(msg)
+      toast.error(msg)
     } finally {
       setPending(false)
+      setProgress(null)
     }
   }
+  const percent = progress && progress.total ? Math.floor((progress.sent / progress.total) * 100) : 0
 
   return (
     <section aria-labelledby="delivery-file" className="rounded-xl border bg-background">
@@ -64,8 +72,8 @@ export function DeliveryFilePanel({
           All QR codes in one file
         </h3>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          When the carrier sends the {quantity} eSIMs as one PDF (or one image with several QR codes), upload it here as it is.
-          The buyer downloads the whole file from their order page. Do not cut it into pages for the SIM boxes below.
+          When the carrier sends the {quantity} eSIMs as one file (a PDF, an image with several QR codes, a ZIP, any file), upload it
+          here as it is. The buyer downloads the whole file from their order page. Do not cut it into pages for the SIM boxes below.
         </p>
       </div>
       <div className="flex flex-col gap-3 p-4 sm:p-5">
@@ -75,8 +83,10 @@ export function DeliveryFilePanel({
               <li key={f.id} className="flex items-center gap-2 text-sm">
                 {f.file_name.toLowerCase().endsWith(".pdf") ? (
                   <FilePdfIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                ) : (
+                ) : /\.(png|jpe?g|webp|gif|heic)$/i.test(f.file_name) ? (
                   <ImageIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                ) : (
+                  <FileIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 )}
                 <a href={f.url} className="min-w-0 truncate font-medium text-brand underline-offset-4 hover:underline">
                   {f.file_name}
@@ -105,11 +115,14 @@ export function DeliveryFilePanel({
         >
           <UploadSimpleIcon className="size-5 text-muted-foreground" aria-hidden />
           <span className="font-medium">{pending ? "Uploading..." : files.length ? "Add another file" : "Drop the carrier's file here"}</span>
-          <span className="text-muted-foreground">PDF or image, up to 25 MB</span>
+          <span aria-live="polite" className="tabular text-muted-foreground">
+            {progress
+              ? `${formatBytes(progress.sent)} of ${formatBytes(progress.total)} (${percent}%). Keep this page open.`
+              : "Any file. Large files upload in parts and continue if the connection drops."}
+          </span>
           <input
             id={inputId}
             type="file"
-            accept={ACCEPT.join(",")}
             className="sr-only"
             disabled={pending}
             onChange={(e) => {
@@ -118,6 +131,11 @@ export function DeliveryFilePanel({
             }}
           />
         </label>
+        {error ? (
+          <p role="alert" className="text-sm text-danger-ink">
+            {error}
+          </p>
+        ) : null}
         {files.length ? null : (
           <Button type="button" variant="outline" size="lg" className="sm:hidden" disabled={pending} onClick={() => document.getElementById(inputId)?.click()}>
             Choose the file

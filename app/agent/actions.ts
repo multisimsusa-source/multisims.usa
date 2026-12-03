@@ -445,10 +445,10 @@ export async function finishStaffTicketFile(ticketId: string, path: string): Pro
  * The carrier's file with every eSIM's QR code for a line, uploaded once. Step one: a signed
  * upload link. Any staff member may add it, also after delivery (like a late QR code).
  */
-export async function startDeliveryFile(orderId: string, file: { type: string; size: number }): Promise<UploadTicket> {
+export async function startDeliveryFile(orderId: string, file: { name: string; size: number }): Promise<UploadTicket> {
   await requireStaff()
   if (!id.safeParse(orderId).success) return { ok: false, error: "Unknown order" }
-  return startDeliveryUpload(orderId, { type: String(file?.type ?? ""), size: Number(file?.size ?? 0) })
+  return startDeliveryUpload(orderId, { name: String(file?.name ?? ""), size: Number(file?.size ?? 0) })
 }
 
 /** Step two: the file is in storage; record it, and tell the buyer if the line is already delivered. */
