@@ -207,11 +207,13 @@ export type CardPriceRow = {
   dealerCents: number | null
 }
 
-/** International calling, as this dealer pays for it, per SIM. */
+/** International calling on one carrier, as this dealer pays for it, per SIM. */
 export type CallingPriceRow = {
   addonId: string
-  name: string
+  carrierId: string
+  carrier: string
   retailCents: number
+  /** The carrier's dealer price (or the general one for a carrier without its own). */
   wholesaleCents: number | null
   dealerCents: number | null
 }
@@ -236,13 +238,13 @@ export function DealerPricesForm({
   rows,
   cards,
   services = [],
-  calling = null,
+  calling = [],
 }: {
   dealerId: string
   rows: PriceRow[]
   cards: CardPriceRow[]
   services?: ServicePriceRow[]
-  calling?: CallingPriceRow | null
+  calling?: CallingPriceRow[]
 }) {
   const [errors, setErrors] = React.useState<Record<string, string>>({})
   const [dirty, setDirty] = React.useState(false)
@@ -342,64 +344,69 @@ export function DealerPricesForm({
             </AccordionContent>
           </AccordionItem>
         ) : null}
-        {calling ? (
+        {calling.length ? (
           <AccordionItem value="calling" className="px-4 sm:px-5">
             <AccordionTrigger className="items-center py-4 text-sm">
               <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <span className="font-medium">{calling.name}</span>
+                <span className="font-medium">International calling</span>
                 <span className="font-normal text-muted-foreground">
-                  {calling.dealerCents !== null
-                    ? `Special ${formatPrice(calling.dealerCents)} per SIM`
-                    : calling.wholesaleCents !== null
-                      ? `${formatPrice(calling.wholesaleCents)} per SIM`
-                      : "Not offered"}
+                  {calling.length} {calling.length === 1 ? "carrier" : "carriers"}
+                  {calling.filter((c) => c.dealerCents !== null).length ? ` · ${calling.filter((c) => c.dealerCents !== null).length} special` : ""}
+                  {calling.filter((c) => c.dealerCents === null && c.wholesaleCents === null).length
+                    ? ` · ${calling.filter((c) => c.dealerCents === null && c.wholesaleCents === null).length} not offered`
+                    : ""}
                 </span>
               </span>
             </AccordionTrigger>
             <AccordionContent keepMounted className="max-w-none pb-4 text-foreground">
               <div className="hidden grid-cols-[1fr_6rem_6rem_9rem] gap-4 pb-2 text-xs font-medium text-muted-foreground sm:grid">
-                <span>Add-on</span>
+                <span>Carrier, per SIM</span>
                 <span className="text-right">Retail</span>
                 <span className="text-right">Dealer price</span>
                 <span>Special price</span>
               </div>
-              <div className="grid grid-cols-[1fr_9rem] items-center gap-x-4 gap-y-1 sm:grid-cols-[1fr_6rem_6rem_9rem]">
-                <div className="text-sm">
-                  <label htmlFor={`addon:${calling.addonId}`}>{calling.name}, per SIM</label>
-                  <span className="block text-xs text-muted-foreground sm:hidden">
-                    Retail {formatPrice(calling.retailCents)} &middot; Dealer price{" "}
-                    {calling.wholesaleCents === null ? "not set" : formatPrice(calling.wholesaleCents)}
-                  </span>
-                  {calling.wholesaleCents === null && calling.dealerCents === null ? (
-                    <span className="block text-xs text-muted-foreground">
-                      Not offered.{" "}
-                      <Link href="/admin/addons" className="font-medium text-foreground underline underline-offset-4">
-                        Set a dealer price in Add-ons
-                      </Link>{" "}
-                      or a special price here.
-                    </span>
-                  ) : null}
-                </div>
-                <span className="hidden text-right font-mono text-sm text-muted-foreground tabular sm:block">{formatPrice(calling.retailCents)}</span>
-                <span className="hidden text-right font-mono text-sm tabular sm:block">
-                  {calling.wholesaleCents === null ? <span className="font-sans text-muted-foreground">Not set</span> : formatPrice(calling.wholesaleCents)}
-                </span>
-                <div>
-                  <span aria-hidden className="block pb-1 text-xs text-muted-foreground sm:hidden">Special price</span>
-                  <Input
-                    id={`addon:${calling.addonId}`}
-                    name={`addon:${calling.addonId}`}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    defaultValue={centsToInput(calling.dealerCents)}
-                    aria-invalid={Boolean(errors[`addon:${calling.addonId}`]) || undefined}
-                    className="font-mono tabular"
-                  />
-                </div>
-                {errors[`addon:${calling.addonId}`] ? (
-                  <p className="col-span-full text-sm text-danger-ink">{errors[`addon:${calling.addonId}`]}</p>
-                ) : null}
-              </div>
+              <ul className="flex flex-col gap-2">
+                {calling.map((c) => {
+                  const name = `addon:${c.addonId}:${c.carrierId}`
+                  const error = errors[name]
+                  return (
+                    <li key={c.carrierId} className="grid grid-cols-[1fr_9rem] items-center gap-x-4 gap-y-1 sm:grid-cols-[1fr_6rem_6rem_9rem]">
+                      <div className="text-sm">
+                        <label htmlFor={name}>{c.carrier}</label>
+                        <span className="block text-xs text-muted-foreground sm:hidden">
+                          Retail {formatPrice(c.retailCents)} &middot; Dealer price {c.wholesaleCents === null ? "not set" : formatPrice(c.wholesaleCents)}
+                        </span>
+                        {c.wholesaleCents === null && c.dealerCents === null ? (
+                          <span className="block text-xs text-muted-foreground">
+                            Not offered.{" "}
+                            <Link href="/admin/addons" className="font-medium text-foreground underline underline-offset-4">
+                              Set a dealer price in Add-ons
+                            </Link>{" "}
+                            or a special price here.
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="hidden text-right font-mono text-sm text-muted-foreground tabular sm:block">{formatPrice(c.retailCents)}</span>
+                      <span className="hidden text-right font-mono text-sm tabular sm:block">
+                        {c.wholesaleCents === null ? <span className="font-sans text-muted-foreground">Not set</span> : formatPrice(c.wholesaleCents)}
+                      </span>
+                      <div>
+                        <span aria-hidden className="block pb-1 text-xs text-muted-foreground sm:hidden">Special price</span>
+                        <Input
+                          id={name}
+                          name={name}
+                          inputMode="decimal"
+                          autoComplete="off"
+                          defaultValue={centsToInput(c.dealerCents)}
+                          aria-invalid={Boolean(error) || undefined}
+                          className="font-mono tabular"
+                        />
+                      </div>
+                      {error ? <p className="col-span-full text-sm text-danger-ink">{error}</p> : null}
+                    </li>
+                  )
+                })}
+              </ul>
             </AccordionContent>
           </AccordionItem>
         ) : null}

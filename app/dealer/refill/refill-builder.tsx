@@ -31,20 +31,21 @@ const newLine = (): Line => ({ key: nextKey++, planId: null, packageId: null, ca
 
 export function RefillBuilder({
   catalog,
-  callingCents,
+  callingPrices,
   availableCents,
 }: {
   catalog: DealerRefillRow[]
-  callingCents: number | null
+  /** This dealer's calling price per carrier; a carrier missing: not offered on it. */
+  callingPrices: Record<string, number>
   availableCents: number
 }) {
   const router = useRouter()
   const plans = React.useMemo(() => {
-    const out: { id: string; label: string; carrier: string; packages: { id: string; days: number; price_cents: number }[] }[] = []
+    const out: { id: string; label: string; carrier: string; carrierId: string; packages: { id: string; days: number; price_cents: number }[] }[] = []
     for (const r of catalog) {
       let p = out.find((x) => x.id === r.plan_id)
       if (!p) {
-        p = { id: r.plan_id, label: `${r.carrier_name} ${r.plan_name}`, carrier: r.carrier_name, packages: [] }
+        p = { id: r.plan_id, label: `${r.carrier_name} ${r.plan_name}`, carrier: r.carrier_name, carrierId: r.carrier_id, packages: [] }
         out.push(p)
       }
       p.packages.push({ id: r.day_package_id, days: r.days, price_cents: r.price_cents })
@@ -63,11 +64,13 @@ export function RefillBuilder({
   const priced = lines.map((line, i) => {
     const plan = plans.find((p) => p.id === line.planId)
     const pkg = plan?.packages.find((p) => p.id === line.packageId)
-    const calling = line.calling && callingCents !== null ? callingCents : 0
+    // Calling costs what this dealer pays on the plan's carrier; null: not offered there.
+    const callingPrice = plan ? (callingPrices[plan.carrierId] ?? null) : null
+    const calling = line.calling && callingPrice !== null ? callingPrice : 0
     const { numbers, problems } = parsedLines[i]
     const each = pkg ? pkg.price_cents + calling : 0
     const tooMany = numbers.length > MAX_PER_LINE
-    return { line, plan, pkg, calling, numbers, problems, tooMany, each, subtotal: each * numbers.length }
+    return { line, plan, pkg, calling, callingPrice, numbers, problems, tooMany, each, subtotal: each * numbers.length }
   })
   const total = priced.reduce((n, p) => n + p.subtotal, 0)
   const count = priced.reduce((n, p) => n + p.numbers.length, 0)
@@ -98,7 +101,7 @@ export function RefillBuilder({
     setErrors({})
     start(async () => {
       const result = await placeDealerRefill({
-        lines: priced.map((p) => ({ day_package_id: p.pkg!.id, intl_calling: p.line.calling && callingCents !== null, numbers: p.numbers })),
+        lines: priced.map((p) => ({ day_package_id: p.pkg!.id, intl_calling: p.line.calling && p.callingPrice !== null, numbers: p.numbers })),
         reference,
       })
       if (!result.ok) {
@@ -137,7 +140,7 @@ export function RefillBuilder({
             </p>
           </div>
           <ol className="divide-y">
-            {priced.map(({ line, plan, pkg, numbers, problems, tooMany, each, subtotal }, i) => {
+            {priced.map(({ line, plan, pkg, numbers, problems, tooMany, each, subtotal, callingPrice }, i) => {
               const n = i + 1
               const err = errors[`line-${line.key}`]
               return (
@@ -256,11 +259,11 @@ export function RefillBuilder({
                       </FieldDescription>
                     )}
                   </Field>
-                  {callingCents !== null ? (
+                  {callingPrice !== null ? (
                     <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
                       <Switch checked={line.calling} onCheckedChange={(c) => update(line.key, { calling: c })} />
                       <span>
-                        International calling <span className="tabular font-mono text-muted-foreground">+{formatPrice(callingCents)}</span>
+                        International calling <span className="tabular font-mono text-muted-foreground">+{formatPrice(callingPrice)}</span>
                       </span>
                     </label>
                   ) : null}

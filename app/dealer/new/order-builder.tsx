@@ -140,14 +140,15 @@ export function OrderBuilder({
   const [serverError, setServerError] = React.useState<string | null>(null)
   const [pending, start] = React.useTransition()
 
+  // Calling is priced per carrier for this dealer; null: not offered on that carrier.
+  const callingOf = (plan: { carrierId: string } | undefined | null) => (plan ? (terms.calling_prices[plan.carrierId] ?? null) : null)
+
   const priced = lines.map((line) => {
     const card = line.cardCarrierId ? cardByCarrier.get(line.cardCarrierId) : undefined
     const plan = line.planId ? planById.get(line.planId) : undefined
     const pkg = plan?.packages.find((p) => p.id === line.packageId)
-    const calling =
-      plan && line.calling && terms.calling_price_cents !== null
-        ? terms.calling_price_cents
-        : 0
+    const callingPrice = callingOf(plan)
+    const calling = plan && line.calling && callingPrice !== null ? callingPrice : 0
     // The product on this line: the dealer's pick on a plan sold both ways, else the plan's own.
     const product: ProductType | null = plan ? (line.product && plan.products.includes(line.product) ? line.product : plan.products[0]) : null
     // A SIM card plan includes the card, at this dealer's price for that carrier.
@@ -244,7 +245,7 @@ export function OrderBuilder({
                 day_package_id: p.pkg!.id,
                 quantity: p.line.quantity,
                 // The dealer's choice, not the price: calling can be included at $0 for a dealer.
-                intl_calling: p.line.calling && terms.calling_price_cents !== null,
+                intl_calling: p.line.calling && callingOf(p.plan) !== null,
                 product: p.product ?? undefined,
                 have_cards: p.haveCards || undefined,
                 zip_code: p.line.zip.trim(),
@@ -534,7 +535,7 @@ export function OrderBuilder({
                   ) : null}
 
                   <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    {terms.calling_price_cents !== null && !card ? (
+                    {callingOf(plan) !== null && !card ? (
                       <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
                         <Switch
                           checked={line.calling}
@@ -545,7 +546,7 @@ export function OrderBuilder({
                         <span>
                           International calling{" "}
                           <span className="tabular font-mono text-muted-foreground">
-                            +{formatPrice(terms.calling_price_cents)}
+                            +{formatPrice(callingOf(plan) ?? 0)}
                           </span>
                         </span>
                       </label>
@@ -806,7 +807,7 @@ export function OrderBuilder({
                   >
                     <dt className="min-w-0 text-muted-foreground">
                       {plan.label}, {formatDays(pkg.days)} x {line.quantity}
-                      {line.calling && terms.calling_price_cents !== null
+                      {line.calling && callingOf(plan) !== null
                         ? ", calling"
                         : ""}
                     </dt>

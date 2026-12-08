@@ -1,5 +1,6 @@
 "use client"
 
+import { callingPriceFor, type CallingAddon } from "@/lib/pricing"
 import * as React from "react"
 import Link from "next/link"
 import { ArrowRightIcon, PhoneIcon } from "@phosphor-icons/react"
@@ -13,8 +14,8 @@ import type { CatalogPlan, ProductType } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type Props = {
-  plan: Pick<CatalogPlan, "slug" | "name" | "packages" | "sells_esim" | "sells_sim">
-  addon: { name: string; description: string; price_cents: number } | null
+  plan: Pick<CatalogPlan, "slug" | "name" | "packages" | "sells_esim" | "sells_sim" | "carrier">
+  addon: CallingAddon | null
   /** Compact is the home-page preview; full is the plan page. */
   variant?: "full" | "compact"
   defaultDays?: number
@@ -25,7 +26,10 @@ type Props = {
   className?: string
 }
 
-export function PlanConfigurator({ plan, addon, variant = "full", defaultDays = 30, callingList, extras, className }: Props) {
+export function PlanConfigurator({ plan, addon: callingAddon, variant = "full", defaultDays = 30, callingList, extras, className }: Props) {
+  // International calling costs what this plan's carrier charges; hidden when not offered there.
+  const callingCents = callingPriceFor(callingAddon, plan.carrier.id)
+  const addon = callingCents === null ? null : callingAddon
   const groupId = React.useId()
   const packages = plan.packages
   const initial = packages.find((p) => p.days === defaultDays) ?? packages[0]
@@ -37,7 +41,7 @@ export function PlanConfigurator({ plan, addon, variant = "full", defaultDays = 
   const choose = products.length > 1 && variant === "full"
 
   const selected = packages.find((p) => p.id === packageId) ?? initial
-  const total = selected.price_cents + (intl && addon ? addon.price_cents : 0)
+  const total = selected.price_cents + (intl && addon ? callingCents! : 0)
   const checkoutHref = `/checkout?plan=${plan.slug}&days=${selected.days}${intl ? "&intl=1" : ""}${products.length > 1 ? `&product=${product}` : ""}`
   const compact = variant === "compact"
 
@@ -127,7 +131,7 @@ export function PlanConfigurator({ plan, addon, variant = "full", defaultDays = 
             <span className="block text-sm font-medium">
               Add {addon.name.toLowerCase()}{" "}
               <span className="font-mono font-normal text-muted-foreground tabular">
-                +{formatPrice(addon.price_cents)}
+                +{formatPrice(callingCents!)}
               </span>
             </span>
             {!compact && addon.description ? (

@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { callingPriceFor } from "@/lib/pricing"
 import { Suspense } from "react"
 import Link from "next/link"
 import { ArrowsClockwiseIcon } from "@phosphor-icons/react/ssr"
@@ -52,7 +53,8 @@ async function Refill({ searchParams }: Params) {
   for (const p of plans.filter((p) => p.refillable || p.sells_sim)) {
     let c = carriers.find((x) => x.slug === p.carrier.slug)
     if (!c) {
-      c = { slug: p.carrier.slug, name: p.carrier.name, plans: [] }
+      // Calling is priced per carrier; null: not offered on this carrier.
+      c = { slug: p.carrier.slug, name: p.carrier.name, calling: callingPriceFor(addon, p.carrier.id), plans: [] }
       carriers.push(c)
     }
     c.plans.push({

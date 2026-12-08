@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { lowestCallingPrice } from "@/lib/pricing"
 import Image, { type StaticImageData } from "next/image"
 import Link from "next/link"
 import {
@@ -95,6 +96,9 @@ export default async function HomePage() {
     getIntlCallingAddon(),
     getFeaturedReviews(),
   ])
+
+  // Calling is priced per carrier: the copy quotes the lowest price among carriers on sale.
+  const callingFrom = lowestCallingPrice(addon, [...new Set(plans.map((p) => p.carrier.id))])
 
   const carriersWithPlans = carriers.filter((c) =>
     plans.some((p) => p.carrier.id === c.id)
@@ -299,7 +303,7 @@ export default async function HomePage() {
                 </ul>
               ) : null}
             </Reveal>
-            {addon ? (
+            {addon && callingFrom !== null ? (
               <BenefitPhoto
                 index={3}
                 className="lg:col-span-4"
@@ -308,7 +312,7 @@ export default async function HomePage() {
                 position="object-[60%_35%]"
                 aspect="aspect-[16/9] lg:aspect-auto lg:h-72"
                 title="Call home too"
-                body={`Add international calling to any plan for ${formatPrice(addon.price_cents)} and call numbers outside the US from your US line.`}
+                body={`Add international calling to a plan, from ${formatPrice(callingFrom ?? 0)}, and call numbers outside the US from your US line.`}
               />
             ) : null}
           </div>

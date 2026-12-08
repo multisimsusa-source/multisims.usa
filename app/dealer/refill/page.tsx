@@ -60,5 +60,5 @@ async function Builder() {
       </EmptyState>
     )
   }
-  return <RefillBuilder catalog={plans} callingCents={terms.calling_price_cents} availableCents={wallet.available_cents} />
+  return <RefillBuilder catalog={plans} callingPrices={terms.calling_prices} availableCents={wallet.available_cents} />
 }

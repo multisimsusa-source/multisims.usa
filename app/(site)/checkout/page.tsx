@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { callingPriceFor, type CallingAddon } from "@/lib/pricing"
 import { Suspense } from "react"
 import Link from "next/link"
 import { ArrowLeftIcon } from "@phosphor-icons/react/ssr"
@@ -106,7 +107,7 @@ async function Checkout({
           initialPlan={plan?.slug ?? null}
           initialDays={pkg?.days ?? null}
           cardOnSale={Boolean(simCard)}
-          addon={addon}
+          addon={callingOn(addon, carrier.id)}
           initialIntl={params.intl === "1"}
           callingList={destinations.length > 0}
           fees={{ ...fees, simCardCents: cardPrices[carrier.id] ?? fees.simCardCents }}
@@ -149,4 +150,10 @@ function CheckoutSkeleton() {
       </div>
     </>
   )
+}
+
+/** Calling as this carrier sells it: its own price, or null when not offered on it. */
+function callingOn(addon: CallingAddon | null, carrierId: string) {
+  const price = callingPriceFor(addon, carrierId)
+  return addon && price !== null ? { name: addon.name, description: addon.description, price_cents: price } : null
 }

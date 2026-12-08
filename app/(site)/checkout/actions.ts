@@ -176,7 +176,9 @@ export async function placeOrder(_prev: CheckoutState, formData: FormData): Prom
 
   const input = parsed.data
   // Calling comes with a plan; a card on its own has none.
-  const useAddon = input.intl && addon && !cardOnly ? addon : null
+  // Calling costs what this carrier charges for it; not offered on the carrier: left out.
+  const callingCents = addon && !cardOnly && carrier ? ((await db.rpc("addon_price_for_carrier", { p_code: "intl_calling", p_carrier_id: carrier.id })).data as number | null) : null
+  const useAddon = input.intl && addon && !cardOnly && callingCents !== null ? { ...addon, price_cents: callingCents } : null
   const shippingCents = physical ? (settings?.shipping_fee_cents ?? 0) : 0
   // The carrier's card price; a carrier without a card row keeps the old flat price.
   const simCardCents = physical ? await simCardPrice(carrier!.id, cardRow, settings?.sim_card_price_cents ?? 0) : 0

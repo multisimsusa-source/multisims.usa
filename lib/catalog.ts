@@ -4,6 +4,7 @@ import { cacheLife, cacheTag } from "next/cache"
 
 import { createServiceClient } from "@/lib/supabase/service"
 import type { Addon, Carrier, CatalogPlan } from "@/lib/types"
+import type { CallingAddon } from "@/lib/pricing"
 
 /**
  * Public catalogue reads. Cached and tagged "catalog"; every admin mutation calls
@@ -133,9 +134,27 @@ export async function getActiveAddons(): Promise<Pick<Addon, "id" | "code" | "na
   return data
 }
 
-export async function getIntlCallingAddon() {
+/**
+ * International calling with its price on each carrier (8 Dec): a carrier with its own row
+ * has its price there, or null when switched off for it; others use the add-on's price.
+ * Read a price with callingPriceFor() in lib/pricing.ts.
+ */
+export async function getIntlCallingAddon(): Promise<CallingAddon | null> {
+  "use cache"
+  cacheLife(CATALOG_LIFE)
+  cacheTag(CATALOG_TAG)
+
   const addons = await getActiveAddons()
-  return addons.find((a) => a.code === "intl_calling") ?? null
+  const addon = addons.find((a) => a.code === "intl_calling")
+  if (!addon) return null
+  const { data, error } = await createServiceClient()
+    .from("carrier_addon_prices")
+    .select("carrier_id, price_cents, active")
+    .eq("addon_id", addon.id)
+  if (error) throw error
+  const carrier_prices: Record<string, number | null> = {}
+  for (const r of data ?? []) carrier_prices[r.carrier_id as string] = r.active ? (r.price_cents as number) : null
+  return { ...addon, carrier_prices }
 }
 
 /** Where international calling reaches, with each destination's minutes (null = unlimited). */

@@ -54,17 +54,17 @@ export function AddonForm({ addon }: { addon: Addon }) {
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field data-invalid={Boolean(errors.price) || undefined}>
-            <FieldLabel htmlFor={`${addon.id}-price`}>Price (USD)</FieldLabel>
+            <FieldLabel htmlFor={`${addon.id}-price`}>General customer price</FieldLabel>
             <Input id={`${addon.id}-price`} name="price" inputMode="decimal" defaultValue={centsToInput(addon.price_cents)} className="font-mono tabular" />
             {errors.price ? <FieldError>{errors.price}</FieldError> : null}
           </Field>
           <Field data-invalid={Boolean(errors.wholesale_price) || undefined}>
-            <FieldLabel htmlFor={`${addon.id}-wholesale`}>Dealer price</FieldLabel>
+            <FieldLabel htmlFor={`${addon.id}-wholesale`}>General dealer price</FieldLabel>
             <Input id={`${addon.id}-wholesale`} name="wholesale_price" inputMode="decimal" defaultValue={centsToInput(addon.wholesale_price_cents)} placeholder="Not set" className="font-mono tabular" />
             {errors.wholesale_price ? (
               <FieldError>{errors.wholesale_price}</FieldError>
             ) : (
-              <FieldDescription>For every dealer. Give one dealer their own price on their page under Dealers. Empty: only dealers with their own price can add it.</FieldDescription>
+              <FieldDescription>For carriers without their own price below. A dealer can have their own price per carrier on their page under Dealers. Empty: only dealers with their own price can add it.</FieldDescription>
             )}
           </Field>
         </div>

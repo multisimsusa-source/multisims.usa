@@ -60,7 +60,11 @@ async function DealerDetail({ params }: Pick<PageProps<"/admin/dealers/[id]">, "
       .eq("active", true),
     supabase.from("dealer_service_prices").select("carrier_id, service_code, price_cents").eq("dealer_id", id),
     supabase.from("dealer_refill_prices").select("day_package_id, price_cents").eq("dealer_id", id),
-    supabase.from("addons").select("id, name, price_cents, wholesale_price_cents, active, dealer:dealer_addon_prices(price_cents, dealer_id)").eq("code", "intl_calling").maybeSingle(),
+    supabase
+      .from("addons")
+      .select("id, name, price_cents, wholesale_price_cents, active, dealer:dealer_addon_prices(price_cents, dealer_id, carrier_id), carriers:carrier_addon_prices(carrier_id, price_cents, wholesale_price_cents, active)")
+      .eq("code", "intl_calling")
+      .maybeSingle(),
   ])
   const refillOverride = new Map((refillOverrides ?? []).map((o) => [o.day_package_id as string, o.price_cents as number]))
 
@@ -133,19 +137,34 @@ async function DealerDetail({ params }: Pick<PageProps<"/admin/dealers/[id]">, "
       dealerCents: serviceOverride.get(`${s.carrier_id}:${s.service_code}`) ?? null,
     }))
 
-  // International calling, offered to dealers when it is switched on in Add-ons.
-  type CallingAddon = { id: string; name: string; price_cents: number; wholesale_price_cents: number | null; active: boolean; dealer: { price_cents: number; dealer_id: string }[] }
+  // International calling per carrier, as this dealer pays it: offered carriers only.
+  type CallingAddon = {
+    id: string
+    price_cents: number
+    wholesale_price_cents: number | null
+    active: boolean
+    dealer: { price_cents: number; dealer_id: string; carrier_id: string }[]
+    carriers: { carrier_id: string; price_cents: number; wholesale_price_cents: number | null; active: boolean }[]
+  }
   const addon = callingAddon as CallingAddon | null
-  const calling: CallingPriceRow | null =
+  const { data: activeCarriers } = await supabase.from("carriers").select("id, name").eq("active", true).order("display_order").order("name")
+  const calling: CallingPriceRow[] =
     addon && addon.active
-      ? {
-          addonId: addon.id,
-          name: addon.name,
-          retailCents: addon.price_cents,
-          wholesaleCents: addon.wholesale_price_cents,
-          dealerCents: addon.dealer.find((d) => d.dealer_id === id)?.price_cents ?? null,
-        }
-      : null
+      ? (activeCarriers ?? []).flatMap((c) => {
+          const own = addon.carriers.find((r) => r.carrier_id === c.id)
+          if (own && !own.active) return []
+          return [
+            {
+              addonId: addon.id,
+              carrierId: c.id,
+              carrier: c.name,
+              retailCents: own ? own.price_cents : addon.price_cents,
+              wholesaleCents: own ? own.wholesale_price_cents : addon.wholesale_price_cents,
+              dealerCents: addon.dealer.find((d) => d.dealer_id === id && d.carrier_id === c.id)?.price_cents ?? null,
+            },
+          ]
+        })
+      : []
 
   const name = dealer.profile.full_name || dealer.profile.email
 

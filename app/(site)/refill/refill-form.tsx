@@ -33,7 +33,7 @@ export type RefillPlan = {
   facts: string
   packages: { days: number; price_cents: number; regular_price_cents: number | null }[]
 }
-export type RefillCarrier = { slug: string; name: string; plans: RefillPlan[] }
+export type RefillCarrier = { slug: string; name: string; plans: RefillPlan[]; /** Calling on this carrier, per SIM; null: not offered. */ calling: number | null }
 export type RefillPrefill = {
   mode: "refill" | "activate"
   carrier?: string
@@ -61,7 +61,7 @@ type Props = {
  * the details left, the order and its total right (first on phones), the total and the
  * button held at the bottom of the screen on phones.
  */
-export function RefillForm({ carriers, prefill, addon, callingList, fees, takesPayment }: Props) {
+export function RefillForm({ carriers, prefill, addon: callingAddon, callingList, fees, takesPayment }: Props) {
   const [state, action, pending] = React.useActionState<RefillState, FormData>(placeRefill, { status: "idle" })
   const values: Record<string, string | undefined> = state.values ?? {
     line_phone: prefill.line_phone,
@@ -82,6 +82,8 @@ export function RefillForm({ carriers, prefill, addon, callingList, fees, takesP
     state.values?.carrier ?? prefill.carrier ?? (carriers.length === 1 ? carriers[0].slug : "")
   )
   const carrier = shownCarriers.find((c) => c.slug === carrierSlug) ?? null
+  // Calling as the chosen carrier sells it; hidden when it is not offered there.
+  const addon = callingAddon && carrier && carrier.calling !== null ? { ...callingAddon, price_cents: carrier.calling } : null
   const carrierPlans = carrier ? offered(carrier) : []
   const [planSlug, setPlanSlug] = React.useState<string>(state.values?.plan ?? prefill.plan ?? "")
   const plan = carrierPlans.find((p) => p.slug === planSlug) ?? null

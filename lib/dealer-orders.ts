@@ -24,7 +24,7 @@ export type DealerCatalogRow = {
 }
 
 /** A plan length a dealer can refill, at their refill price. */
-export type DealerRefillRow = Pick<DealerCatalogRow, "day_package_id" | "plan_id" | "carrier_name" | "plan_name" | "days" | "price_cents">
+export type DealerRefillRow = Pick<DealerCatalogRow, "day_package_id" | "plan_id" | "carrier_id" | "carrier_name" | "plan_name" | "days" | "price_cents">
 
 /**
  * What this dealer can refill: refill plans priced for them, at their refill price (their
@@ -40,8 +40,11 @@ export async function getDealerRefillCatalog(db: SupabaseClient): Promise<Dealer
 export type OrderingTerms = {
   shipping_fee_cents: number
   sim_card_price_cents: number
-  /** Null when international calling is not offered to dealers (no wholesale price). */
-  calling_price_cents: number | null
+  /**
+   * International calling per carrier, as this dealer pays it per SIM (8 Dec: each carrier
+   * has its own price). A carrier missing here: calling is not offered to them on it.
+   */
+  calling_prices: Record<string, number>
 }
 
 /** A carrier's SIM card a dealer can order on its own, at their price. */
@@ -63,16 +66,23 @@ export async function getDealerCatalog(db: SupabaseClient): Promise<DealerCatalo
  */
 export async function getOrderingTerms(dealerId: string): Promise<OrderingTerms> {
   const db = createServiceClient()
-  const [{ data: settings }, { data: dealer }, { data: addon }] = await Promise.all([
+  const [{ data: settings }, { data: dealer }, { data: carriers }] = await Promise.all([
     db.from("settings").select("shipping_fee_cents, dealer_sim_card_price_cents").eq("id", true).maybeSingle(),
     db.from("dealers").select("sim_card_price_cents").eq("profile_id", dealerId).maybeSingle(),
-    // This dealer's calling price: their own, else the add-on's dealer price (null: not offered).
-    db.rpc("dealer_addon_price", { p_dealer_id: dealerId, p_code: "intl_calling" }),
+    db.from("carriers").select("id").eq("active", true),
   ])
+  // This dealer's calling price on each carrier, the same function place_dealer_batch charges.
+  const calling_prices: Record<string, number> = {}
+  await Promise.all(
+    (carriers ?? []).map(async (c) => {
+      const { data } = await db.rpc("dealer_addon_price", { p_dealer_id: dealerId, p_code: "intl_calling", p_carrier_id: c.id })
+      if (typeof data === "number") calling_prices[c.id as string] = data
+    })
+  )
   return {
     shipping_fee_cents: settings?.shipping_fee_cents ?? 0,
     sim_card_price_cents: dealer?.sim_card_price_cents ?? settings?.dealer_sim_card_price_cents ?? 0,
-    calling_price_cents: typeof addon === "number" ? addon : null,
+    calling_prices,
   }
 }
 

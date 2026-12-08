@@ -116,7 +116,9 @@ export async function placeRefill(_prev: RefillState, formData: FormData): Promi
   }
 
   const input = parsed.data
-  const useAddon = (values.intl === "on" || values.intl === "1") && addon ? addon : null
+  // Calling costs what this carrier charges for it; not offered on the carrier: left out.
+  const callingCents = addon ? ((await db.rpc("addon_price_for_carrier", { p_code: "intl_calling", p_carrier_id: carrier.id })).data as number | null) : null
+  const useAddon = (values.intl === "on" || values.intl === "1") && addon && callingCents !== null ? { ...addon, price_cents: callingCents } : null
   const unitCents = pkg.sale_price_cents !== null && pkg.sale_price_cents < pkg.price_cents ? pkg.sale_price_cents : pkg.price_cents
   const networkFeeCents = settings?.network_fee_cents ?? 0
   const priceInput = { unitCents, addonCents: useAddon?.price_cents ?? 0, quantity: 1, physical: false, simCardCents: 0 }

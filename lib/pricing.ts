@@ -84,3 +84,27 @@ export function minimumOrderMessage(minimumCents: number, hint = "Add more days 
 export function paidCents(p: { price_cents: number; sale_price_cents: number | null }) {
   return p.sale_price_cents !== null && p.sale_price_cents < p.price_cents ? p.sale_price_cents : p.price_cents
 }
+
+/** International calling with its price per carrier (see getIntlCallingAddon). */
+export type CallingAddon = {
+  id: string
+  code: string
+  name: string
+  description: string
+  /** The general price, for carriers without their own. */
+  price_cents: number
+  /** Carriers with their own price; null: calling is not offered on that carrier. */
+  carrier_prices: Record<string, number | null>
+}
+
+/** What a customer pays for calling on a carrier, per SIM; null when it is not offered there. */
+export function callingPriceFor(addon: CallingAddon | null | undefined, carrierId: string | null | undefined): number | null {
+  if (!addon || !carrierId) return null
+  return carrierId in addon.carrier_prices ? addon.carrier_prices[carrierId] : addon.price_cents
+}
+
+/** The lowest calling price on any carrier, for "from $X" copy; null when offered nowhere. */
+export function lowestCallingPrice(addon: CallingAddon | null | undefined, carrierIds: string[]): number | null {
+  const prices = carrierIds.map((id) => callingPriceFor(addon, id)).filter((p): p is number => p !== null)
+  return prices.length ? Math.min(...prices) : null
+}
