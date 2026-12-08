@@ -395,6 +395,54 @@ test.describe.serial("Edge cases, 25 Nov", () => {
       .toBe(row.price_cents)
   })
 
+  test("8 Dec: each dealer's own international calling price; $0 still switches calling on", async ({ browser }) => {
+    // As on production: calling is offered, but with no dealer price for everyone.
+    const { data: addon } = await db().from("addons").select("id, wholesale_price_cents, active").eq("code", "intl_calling").single()
+    await db().from("addons").update({ wholesale_price_cents: null, active: true }).eq("id", addon!.id)
+    const { data: pkg } = await db().from("day_packages").select("id, plan:plans!inner(name)").eq("plan.name", "E2E Unlimited").eq("days", 30).single()
+    const line = (calling: boolean) => [{ day_package_id: pkg!.id, quantity: 1, intl_calling: calling, product: "esim" }]
+    try {
+      const dealerUi = await signIn(browser, DEALER, PHONE)
+      await dealerUi.goto("/dealer/new")
+      await choose(dealerUi, dealerUi.locator('[id^="plan-"]').nth(0), /E2E Unlimited/)
+      await expect(dealerUi.getByText("International calling")).toHaveCount(0)
+      expect((await (await as(DEALER)).rpc("place_dealer_batch", { p_lines: line(true) })).error?.message).toMatch(/not available to dealers/)
+
+      // The owner gives this dealer their own price.
+      const owner = await pageAs(browser, "owner")
+      await owner.goto(`/admin/dealers/${dealerId}`)
+      await owner.getByRole("button", { name: /^International calling/ }).click()
+      await owner.locator(`input[name="addon:${addon!.id}"]`).fill("3.50")
+      await owner.getByRole("button", { name: "Save prices" }).click()
+      await expectToast(owner, /saved/i)
+
+      await dealerUi.reload()
+      await choose(dealerUi, dealerUi.locator('[id^="plan-"]').nth(0), /E2E Unlimited/)
+      await expect(dealerUi.getByText("+$3.50").first()).toBeVisible()
+      const { data: batch } = await (await as(DEALER)).rpc("place_dealer_batch", { p_lines: line(true) })
+      const { data: order } = await db().from("orders").select("addon_name, addon_price_cents").eq("batch_id", (batch as { id: string }).id).single()
+      expect(order).toEqual({ addon_name: "International calling", addon_price_cents: 350 })
+      // Another dealer is not affected: still not offered to them.
+      expect((await (await as(OTHER)).rpc("place_dealer_batch", { p_lines: line(true) })).error?.message).toMatch(/not available to dealers|no dealer price/)
+
+      // Calling included for free for this dealer: still on the order, so the agent switches it on.
+      await owner.reload()
+      await owner.getByRole("button", { name: /^International calling/ }).click()
+      await owner.locator(`input[name="addon:${addon!.id}"]`).fill("0")
+      await owner.getByRole("button", { name: "Save prices" }).click()
+      await expectToast(owner, /saved/i)
+      const { data: free } = await (await as(DEALER)).rpc("place_dealer_batch", { p_lines: line(true) })
+      const { data: freeOrder } = await db().from("orders").select("id, addon_name, addon_price_cents").eq("batch_id", (free as { id: string }).id).single()
+      expect(freeOrder).toMatchObject({ addon_name: "International calling", addon_price_cents: 0 })
+      const agent = await pageAs(browser, "agent")
+      await agent.goto(`/agent/orders/${freeOrder!.id}`)
+      await expect(agent.getByText("International calling: switch it on")).toBeVisible()
+    } finally {
+      await db().from("addons").update({ wholesale_price_cents: addon!.wholesale_price_cents, active: addon!.active }).eq("id", addon!.id)
+      await db().from("dealer_addon_prices").delete().eq("dealer_id", dealerId)
+    }
+  })
+
   test("the new pages fit a phone, in dark mode too", async ({ browser }) => {
     const owner = await pageAs(browser, "owner", PHONE)
     await owner.emulateMedia({ colorScheme: "dark" })

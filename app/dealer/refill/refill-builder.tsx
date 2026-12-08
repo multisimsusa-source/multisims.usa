@@ -98,7 +98,7 @@ export function RefillBuilder({
     setErrors({})
     start(async () => {
       const result = await placeDealerRefill({
-        lines: priced.map((p) => ({ day_package_id: p.pkg!.id, intl_calling: p.calling > 0, numbers: p.numbers })),
+        lines: priced.map((p) => ({ day_package_id: p.pkg!.id, intl_calling: p.line.calling && callingCents !== null, numbers: p.numbers })),
         reference,
       })
       if (!result.ok) {

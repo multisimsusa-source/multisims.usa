@@ -66,12 +66,13 @@ export async function getOrderingTerms(dealerId: string): Promise<OrderingTerms>
   const [{ data: settings }, { data: dealer }, { data: addon }] = await Promise.all([
     db.from("settings").select("shipping_fee_cents, dealer_sim_card_price_cents").eq("id", true).maybeSingle(),
     db.from("dealers").select("sim_card_price_cents").eq("profile_id", dealerId).maybeSingle(),
-    db.from("addons").select("wholesale_price_cents, active").eq("code", "intl_calling").maybeSingle(),
+    // This dealer's calling price: their own, else the add-on's dealer price (null: not offered).
+    db.rpc("dealer_addon_price", { p_dealer_id: dealerId, p_code: "intl_calling" }),
   ])
   return {
     shipping_fee_cents: settings?.shipping_fee_cents ?? 0,
     sim_card_price_cents: dealer?.sim_card_price_cents ?? settings?.dealer_sim_card_price_cents ?? 0,
-    calling_price_cents: addon?.active ? (addon.wholesale_price_cents ?? null) : null,
+    calling_price_cents: typeof addon === "number" ? addon : null,
   }
 }
 

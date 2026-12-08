@@ -243,7 +243,8 @@ export function OrderBuilder({
             : {
                 day_package_id: p.pkg!.id,
                 quantity: p.line.quantity,
-                intl_calling: p.calling > 0,
+                // The dealer's choice, not the price: calling can be included at $0 for a dealer.
+                intl_calling: p.line.calling && terms.calling_price_cents !== null,
                 product: p.product ?? undefined,
                 have_cards: p.haveCards || undefined,
                 zip_code: p.line.zip.trim(),

@@ -15,7 +15,7 @@ import { batchLabel, getWallet, listLedger, type DealerWithLogin } from "@/lib/d
 import { formatPrice } from "@/lib/format"
 import { formatDateTime } from "@/lib/orders"
 import { createClient } from "@/lib/supabase/server"
-import { DealerAccountForm, DealerActiveSwitch, DealerPasswordButton, DealerPricesForm, WalletEntryButton, type CardPriceRow, type PriceRow, type ServicePriceRow } from "../dealer-controls"
+import { DealerAccountForm, DealerActiveSwitch, DealerPasswordButton, DealerPricesForm, WalletEntryButton, type CardPriceRow, type CallingPriceRow, type PriceRow, type ServicePriceRow } from "../dealer-controls"
 
 export const metadata: Metadata = { title: "Dealer" }
 
@@ -42,7 +42,7 @@ async function DealerDetail({ params }: Pick<PageProps<"/admin/dealers/[id]">, "
   if (!data) notFound()
   const dealer = data as DealerWithLogin
 
-  const [wallet, ledger, { data: cardRows }, { data: cardOverrides }, { data: packages }, { data: overrides }, { data: batches }, { data: serviceRows }, { data: serviceOverrides }, { data: refillOverrides }] = await Promise.all([
+  const [wallet, ledger, { data: cardRows }, { data: cardOverrides }, { data: packages }, { data: overrides }, { data: batches }, { data: serviceRows }, { data: serviceOverrides }, { data: refillOverrides }, { data: callingAddon }] = await Promise.all([
     getWallet(supabase, id),
     listLedger(supabase, id, 100),
     supabase.from("sim_cards").select("carrier_id, price_cents, wholesale_price_cents, carrier:carriers!inner(name, display_order, active)").eq("active", true),
@@ -60,6 +60,7 @@ async function DealerDetail({ params }: Pick<PageProps<"/admin/dealers/[id]">, "
       .eq("active", true),
     supabase.from("dealer_service_prices").select("carrier_id, service_code, price_cents").eq("dealer_id", id),
     supabase.from("dealer_refill_prices").select("day_package_id, price_cents").eq("dealer_id", id),
+    supabase.from("addons").select("id, name, price_cents, wholesale_price_cents, active, dealer:dealer_addon_prices(price_cents, dealer_id)").eq("code", "intl_calling").maybeSingle(),
   ])
   const refillOverride = new Map((refillOverrides ?? []).map((o) => [o.day_package_id as string, o.price_cents as number]))
 
@@ -132,6 +133,20 @@ async function DealerDetail({ params }: Pick<PageProps<"/admin/dealers/[id]">, "
       dealerCents: serviceOverride.get(`${s.carrier_id}:${s.service_code}`) ?? null,
     }))
 
+  // International calling, offered to dealers when it is switched on in Add-ons.
+  type CallingAddon = { id: string; name: string; price_cents: number; wholesale_price_cents: number | null; active: boolean; dealer: { price_cents: number; dealer_id: string }[] }
+  const addon = callingAddon as CallingAddon | null
+  const calling: CallingPriceRow | null =
+    addon && addon.active
+      ? {
+          addonId: addon.id,
+          name: addon.name,
+          retailCents: addon.price_cents,
+          wholesaleCents: addon.wholesale_price_cents,
+          dealerCents: addon.dealer.find((d) => d.dealer_id === id)?.price_cents ?? null,
+        }
+      : null
+
   const name = dealer.profile.full_name || dealer.profile.email
 
   return (
@@ -182,7 +197,7 @@ async function DealerDetail({ params }: Pick<PageProps<"/admin/dealers/[id]">, "
               <p className="mt-1 text-sm text-muted-foreground">
                 What this dealer pays for new SIMs and refills. An empty box uses your wholesale price. A length with neither is not offered to this dealer.</p>
             </div>
-            <DealerPricesForm dealerId={id} rows={rows} cards={cards} services={services} />
+            <DealerPricesForm dealerId={id} rows={rows} cards={cards} services={services} calling={calling} />
           </section>
 
           <section aria-labelledby="account-title" className="flex flex-col gap-4">

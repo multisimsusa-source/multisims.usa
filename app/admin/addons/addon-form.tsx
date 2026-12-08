@@ -59,9 +59,13 @@ export function AddonForm({ addon }: { addon: Addon }) {
             {errors.price ? <FieldError>{errors.price}</FieldError> : null}
           </Field>
           <Field data-invalid={Boolean(errors.wholesale_price) || undefined}>
-            <FieldLabel htmlFor={`${addon.id}-wholesale`}>Wholesale</FieldLabel>
+            <FieldLabel htmlFor={`${addon.id}-wholesale`}>Dealer price</FieldLabel>
             <Input id={`${addon.id}-wholesale`} name="wholesale_price" inputMode="decimal" defaultValue={centsToInput(addon.wholesale_price_cents)} placeholder="Not set" className="font-mono tabular" />
-            {errors.wholesale_price ? <FieldError>{errors.wholesale_price}</FieldError> : null}
+            {errors.wholesale_price ? (
+              <FieldError>{errors.wholesale_price}</FieldError>
+            ) : (
+              <FieldDescription>For every dealer. Give one dealer their own price on their page under Dealers. Empty: only dealers with their own price can add it.</FieldDescription>
+            )}
           </Field>
         </div>
         <Field className="sm:col-span-2" data-invalid={Boolean(errors.description) || undefined}>

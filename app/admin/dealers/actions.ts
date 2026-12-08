@@ -144,10 +144,21 @@ export async function saveDealerPrices(dealerId: string, formData: FormData): Pr
   const clearCards: string[] = []
   const setServices: { dealer_id: string; carrier_id: string; service_code: string; price_cents: number }[] = []
   const clearServices: { carrier_id: string; service_code: string }[] = []
+  const setAddons: { dealer_id: string; addon_id: string; price_cents: number }[] = []
+  const clearAddons: string[] = []
   const setRefills: { dealer_id: string; day_package_id: string; price_cents: number }[] = []
   const clearRefills: string[] = []
   const fieldErrors: Record<string, string> = {}
   for (const [key, value] of formData.entries()) {
+    if (key.startsWith("addon:")) {
+      const addonId = key.slice(6)
+      if (!z.uuid().safeParse(addonId).success) continue
+      const cents = parseMoney(value)
+      if (cents === null) clearAddons.push(addonId)
+      else if (Number.isNaN(cents)) fieldErrors[key] = "Enter a price like 4.00, or leave it empty"
+      else setAddons.push({ dealer_id: dealerId, addon_id: addonId, price_cents: cents })
+      continue
+    }
     if (key.startsWith("refill:")) {
       const packageId = key.slice(7)
       if (!z.uuid().safeParse(packageId).success) continue
@@ -202,6 +213,14 @@ export async function saveDealerPrices(dealerId: string, formData: FormData): Pr
     const { error } = await supabase.from("dealer_sim_card_prices").delete().eq("dealer_id", dealerId).in("carrier_id", clearCards)
     if (error) return { ok: false, error: "Could not save the prices. Try again." }
   }
+  if (setAddons.length) {
+    const { error } = await supabase.from("dealer_addon_prices").upsert(setAddons, { onConflict: "dealer_id,addon_id" })
+    if (error) return { ok: false, error: "Could not save the prices. Try again." }
+  }
+  if (clearAddons.length) {
+    const { error } = await supabase.from("dealer_addon_prices").delete().eq("dealer_id", dealerId).in("addon_id", clearAddons)
+    if (error) return { ok: false, error: "Could not save the prices. Try again." }
+  }
   if (setRefills.length) {
     const { error } = await supabase.from("dealer_refill_prices").upsert(setRefills, { onConflict: "dealer_id,day_package_id" })
     if (error) return { ok: false, error: "Could not save the prices. Try again." }
@@ -219,6 +238,6 @@ export async function saveDealerPrices(dealerId: string, formData: FormData): Pr
     if (error) return { ok: false, error: "Could not save the prices. Try again." }
   }
   refresh()
-  const special = set.length + setCards.length + setServices.length + setRefills.length
+  const special = set.length + setCards.length + setServices.length + setRefills.length + setAddons.length
   return { ok: true, message: special ? `Saved ${special} special ${special === 1 ? "price" : "prices"}` : "All prices follow the wholesale price list" }
 }
